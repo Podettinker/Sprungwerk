@@ -4,7 +4,7 @@ const {networkInterfaces} = require('node:os');
 const {createReadStream} = require('node:fs');
 const {stat} = require('node:fs/promises');
 const {join} = require('node:path');
-const {makeCourse, neighbors, dailyChallenge, enemyPatrol, sizes, soloPatrolFor, parseMapId, mapId} = require('./app/spiel.js');
+const {makeCourse, neighbors, dailyChallenge, enemyPatrol, sizes, soloPatrolFor, parseMapId, mapId, extraRedPieceLimit} = require('./app/spiel.js');
 
 const types = {
   'web-paket.html': 'text/html; charset=utf-8',
@@ -39,13 +39,16 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   const targets = [1, 3, 5, 10];
   const pieces = ['rook', 'bishop', 'king', 'queen'];
   const enemies = ['none', 'random', ...pieces];
-  const extraCount = value => Number.isInteger(value) ? Math.min(20, Math.max(0, value)) : 0;
-  const settings = data => ({
-    ranked: data.ranked === true, hints: data.hints !== false, target: targets.includes(data.target) ? data.target : 3,
-    enemy: enemies.includes(data.enemy) ? data.enemy : data.rook === true ? 'rook' : 'none',
-    handicap: ['elo', 'manual'].includes(data.handicap) ? data.handicap : 'off',
-    extraHost: extraCount(data.extraHost), extraGuest: extraCount(data.extraGuest)
-  });
+  const extraCount = (value, limit) => Number.isInteger(value) ? Math.min(limit, Math.max(0, value)) : 0;
+  function settings(data) {
+    const enemy = enemies.includes(data.enemy) ? data.enemy : data.rook === true ? 'rook' : 'none';
+    const limit = extraRedPieceLimit(data.size, enemy);
+    return {
+      ranked: data.ranked === true, hints: data.hints !== false, target: targets.includes(data.target) ? data.target : 3,
+      enemy, handicap: ['elo', 'manual'].includes(data.handicap) ? data.handicap : 'off',
+      extraHost: extraCount(data.extraHost, limit), extraGuest: extraCount(data.extraGuest, limit)
+    };
+  }
   const seriesOver = room => room.scores.some(score => score >= room.target);
 
   function freshTrack(size, enemy, previous, withHandicap = false) {
@@ -94,11 +97,12 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   }
 
   function handicapCounts(room) {
-    if (room.handicap === 'manual') return [room.extraHost, room.extraGuest];
+    const limit = extraRedPieceLimit(room.size, room.enemy);
+    if (room.handicap === 'manual') return [extraCount(room.extraHost, limit), extraCount(room.extraGuest, limit)];
     if (room.handicap !== 'elo') return [0, 0];
     const [host, guest] = room.profiles.map(profile => profile.elo);
     if (!Number.isInteger(host) || !Number.isInteger(guest)) return null;
-    return [Math.floor(Math.max(0, host - guest) / 20), Math.floor(Math.max(0, guest - host) / 20)];
+    return [extraCount(Math.floor((host - guest) / 20), limit), extraCount(Math.floor((guest - host) / 20), limit)];
   }
 
   function buildHandicap(room, counts) {

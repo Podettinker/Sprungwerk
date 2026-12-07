@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.6.1">
-<script src="qrcode.js?v=3.6.1" defer></script>
-<script src="supabase.js?v=3.6.1" defer></script>
-<script src="account.js?v=3.6.1" defer></script>
-<script src="versus.js?v=3.6.1" defer></script>
-<script src="spiel.js?v=3.6.1" defer></script>
+<link rel="stylesheet" href="style.css?v=3.7.0">
+<script src="qrcode.js?v=3.7.0" defer></script>
+<script src="supabase.js?v=3.7.0" defer></script>
+<script src="account.js?v=3.7.0" defer></script>
+<script src="versus.js?v=3.7.0" defer></script>
+<script src="spiel.js?v=3.7.0" defer></script>
 </head>
 <body>
 <header class="top">
@@ -72,36 +72,56 @@
       <span id="quick-unavailable" hidden>Ranked play is available online.</span>
     </div>
     <div id="versus-setup" class="versus-actions">
-      <div id="versus-host-settings" class="versus-actions">
-        <label for="versus-rated">Rating</label>
-        <select id="versus-rated"><option value="unranked">Unranked</option><option value="ranked">Ranked</option></select>
-        <label for="versus-size">Size</label>
-        <select id="versus-size">
-          <option value="small">Small</option><option value="medium" selected>Medium</option>
-          <option value="large">Large</option><option value="extra">Extra large</option>
-        </select>
-        <label><input id="versus-hints" type="checkbox" checked> Show legal moves</label>
-        <label for="versus-target">First to</label>
-        <select id="versus-target"><option>1</option><option selected>3</option><option>5</option><option>10</option></select>
-        <label for="versus-enemy">Red piece</label>
-        <select id="versus-enemy">
-          <option value="none">Off</option><option value="random">Random</option><option value="rook">Rook</option><option value="bishop">Bishop</option>
-          <option value="king">King</option><option value="queen">Queen</option>
-        </select>
-        <label for="versus-handicap">Handicap</label>
-        <select id="versus-handicap">
-          <option value="off">Off</option><option value="elo">By Elo</option><option value="manual">Manual</option>
-        </select>
-        <div id="versus-extra-fields" class="versus-actions" hidden>
-          <label for="versus-extra-host">Extra pieces for host</label>
-          <input id="versus-extra-host" type="number" min="0" max="20" value="0">
-          <label for="versus-extra-guest">Extra pieces for guest</label>
-          <input id="versus-extra-guest" type="number" min="0" max="20" value="0">
+      <div id="versus-host-settings">
+        <fieldset class="room-settings-group">
+          <legend>Race rules</legend>
+          <div class="room-settings-grid">
+            <label>Rating
+              <select id="versus-rated"><option value="unranked">Unranked</option><option value="ranked">Ranked</option></select>
+            </label>
+            <label>Map size
+              <select id="versus-size">
+                <option value="small">Small</option><option value="medium" selected>Medium</option>
+                <option value="large">Large</option><option value="extra">Extra large</option>
+              </select>
+            </label>
+            <label>First to
+              <select id="versus-target"><option>1</option><option selected>3</option><option>5</option><option>10</option></select>
+            </label>
+          </div>
+          <label class="room-hints"><input id="versus-hints" type="checkbox" checked> Show legal moves</label>
+        </fieldset>
+        <fieldset class="room-settings-group">
+          <legend>Red pieces</legend>
+          <div class="room-settings-grid">
+            <label>Shared red piece
+              <select id="versus-enemy">
+                <option value="none">Off</option><option value="random">Random</option><option value="rook">Rook</option>
+                <option value="bishop">Bishop</option><option value="king">King</option><option value="queen">Queen</option>
+              </select>
+            </label>
+            <label>Red piece handicap
+              <select id="versus-handicap" aria-describedby="versus-red-limit">
+                <option value="off">Off</option><option value="elo">By Elo</option><option value="manual">Manual</option>
+              </select>
+            </label>
+          </div>
+          <div id="versus-extra-fields" class="room-settings-grid" hidden>
+            <label>Extra red pieces for host
+              <input id="versus-extra-host" type="number" min="0" max="4" value="0">
+            </label>
+            <label>Extra red pieces for guest
+              <input id="versus-extra-guest" type="number" min="0" max="4" value="0">
+            </label>
+          </div>
+          <small id="versus-red-limit" aria-live="polite"></small>
+        </fieldset>
+        <div class="versus-actions">
+          <button id="versus-create" class="secondary">Create room</button>
+          <button id="versus-save-setup" class="secondary" hidden>Apply</button>
+          <button id="versus-cancel-setup" class="secondary" hidden>Back</button>
+          <small id="versus-setup-note" hidden>Changing the rules resets the series score to 0:0.</small>
         </div>
-        <button id="versus-save-setup" class="secondary" hidden>Apply</button>
-        <button id="versus-cancel-setup" class="secondary" hidden>Back</button>
-        <small id="versus-setup-note" hidden>Changing the rules resets the series score to 0:0.</small>
-        <button id="versus-create" class="secondary">Create room</button>
       </div>
       <div id="invite-account-controls" class="versus-actions" hidden>
         <span id="invite-identity" role="status">Checking login…</span>

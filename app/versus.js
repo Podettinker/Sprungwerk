@@ -331,10 +331,27 @@ function installVersus(game) {
     }
   });
   get('versus-leave').addEventListener('click', leave);
+  const redPieceInputs = [get('versus-extra-host'), get('versus-extra-guest')];
   function updateHandicapFields() {
-    get('versus-extra-fields').hidden = get('versus-handicap').value !== 'manual';
+    const enemy = get('versus-enemy').value;
+    const size = get('versus-size').value;
+    const mode = get('versus-handicap').value;
+    const maxTotal = extraRedPieceLimit(size, 'none');
+    const maxExtra = extraRedPieceLimit(size, enemy);
+    get('versus-extra-fields').hidden = mode !== 'manual';
+    for (const input of redPieceInputs) {
+      input.max = maxExtra;
+      const count = input.valueAsNumber;
+      input.value = Number.isFinite(count) ? Math.min(maxExtra, Math.max(0, Math.trunc(count))) : 0;
+    }
+    const note = get('versus-red-limit');
+    note.textContent = 'Up to ' + maxTotal + ' red pieces per player' +
+      (enemy === 'none' ? '.' : ', including the shared piece.') +
+      (mode === 'elo' ? ' The higher-rated player gets one extra red piece per 20 Elo up to this limit.' : '');
   }
-  get('versus-handicap').addEventListener('change', updateHandicapFields);
+  for (const id of ['versus-size', 'versus-enemy', 'versus-handicap', 'versus-extra-host', 'versus-extra-guest']) {
+    get(id).addEventListener('change', updateHandicapFields);
+  }
   const settings = () => ({
     ranked: get('versus-rated').value === 'ranked',
     size: get('versus-size').value, hints: get('versus-hints').checked,

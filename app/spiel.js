@@ -6,6 +6,11 @@ const sizes = {
   large: {width: 13, height: 9, count: 46, walks: 24, minSteps: 7, maxSteps: 14, pawnCount: 3, fragileCount: 3, limits: [5, 8, 12]},
   extra: {width: 17, height: 11, count: 70, walks: 36, minSteps: 9, maxSteps: 18, pawnCount: 5, fragileCount: 5, limits: [7, 11, 16]}
 };
+const redPieceLimits = {small: 3, medium: 4, large: 5, extra: 6};
+function extraRedPieceLimit(size, sharedPiece) {
+  return redPieceLimits[size] - (sharedPiece === 'none' ? 0 : 1);
+}
+
 const offsets = [[1,2], [2,1], [2,-1], [1,-2], [-1,-2], [-2,-1], [-2,1], [-1,2]];
 
 function neighbors(cell, {width, height} = sizes.medium) {
@@ -193,7 +198,7 @@ function soloPatrolFor(course, seed) {
   return {piece: null, patrol: []};
 }
 
-if (typeof module !== 'undefined') module.exports = {makeCourse, neighbors, distances, dailyChallenge, enemyPatrol, sizes, soloPatrolFor, parseMapId, mapId};
+if (typeof module !== 'undefined') module.exports = {makeCourse, neighbors, distances, dailyChallenge, enemyPatrol, sizes, soloPatrolFor, parseMapId, mapId, extraRedPieceLimit};
 
 if (typeof document !== 'undefined') {
   const get = id => document.getElementById(id);
@@ -989,7 +994,7 @@ if (typeof document !== 'undefined') {
       }
       const score = get('versus-score');
       score.hidden = false;
-      const handicap = data.handicaps?.some(Boolean) ? ' · Extra pieces ' + data.handicaps[data.player.id] + ':' + data.handicaps[1 - data.player.id] : '';
+      const handicap = data.handicaps?.some(Boolean) ? ' · Extra red pieces ' + data.handicaps[data.player.id] + ':' + data.handicaps[1 - data.player.id] : '';
       const scoreText = 'You ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] +
         ' Opponent · First to ' + data.target + (Number.isInteger(data.player.elo) ? ' · You: ' + data.player.elo + ' Elo' : '') + handicap;
       if (score.textContent !== scoreText) score.textContent = scoreText;
