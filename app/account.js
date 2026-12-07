@@ -7,24 +7,41 @@
   const dialog = get('account-dialog');
   const login = get('account-login');
   const profile = get('account-profile');
+  const registration = get('account-register');
+  const choices = get('account-choices');
+  const loginChoice = get('account-show-login');
+  const registerChoice = get('account-show-register');
+  let registering = false;
   const status = get('account-status');
   const name = get('account-name');
+  const password = get('account-password');
   const triggers = [get('account-toggle'), get('mode-account')];
   const callback = params.has('account');
   const callbackError = params.has('error') || new URLSearchParams(location.hash.slice(1)).has('error');
   let client;
   let user = null;
 
+  function renderAccountMode() {
+    choices.hidden = Boolean(user);
+    profile.hidden = !user;
+    login.hidden = Boolean(user) || registering;
+    registration.hidden = Boolean(user) || !registering;
+    loginChoice.setAttribute('aria-pressed', String(!registering));
+    registerChoice.setAttribute('aria-pressed', String(registering));
+    get('account-title').textContent = user ? 'Dein Konto' : registering ? 'Konto erstellen' : 'Einloggen';
+  }
+
   function showUser(next) {
     user = next || null;
     const displayName = typeof user?.user_metadata?.display_name === 'string' ? user.user_metadata.display_name : '';
-    login.hidden = Boolean(user);
-    profile.hidden = !user;
+    if (user) registering = false;
+    renderAccountMode();
     if (user) {
+      password.value = '';
       get('account-identity').textContent = user.email || '';
       if (document.activeElement !== name) name.value = displayName;
     }
-    for (const trigger of triggers) trigger.textContent = user ? (displayName || 'Mein Konto') : 'Anmelden';
+    for (const trigger of triggers) trigger.textContent = user ? (displayName || 'Mein Konto') : 'Einloggen';
   }
 
   async function submit(button, run, success) {
@@ -32,19 +49,35 @@
     button.disabled = true;
     status.textContent = '';
     try {
-      const {error} = await run();
+      const result = await run();
+      const {error} = result;
       if (error) {
-        status.textContent = error.status === 429
-          ? 'Zu viele Anfragen. Bitte versuche es später erneut.'
+        status.textContent = error.code === 'over_email_send_rate_limit'
+          ? 'Das E-Mail-Versandlimit ist erreicht. Bitte versuche es später erneut.'
+          : error.status === 429 ? 'Zu viele Anfragen. Bitte versuche es später erneut.'
           : 'Das hat nicht geklappt. ' + error.message;
-        return;
+        return null;
       }
-      status.textContent = success;
+      status.textContent = typeof success === 'function' ? success(result.data) : success;
+      return result;
     } catch {
       status.textContent = 'Die Verbindung ist fehlgeschlagen. Bitte versuche es erneut.';
     } finally {
       button.disabled = false;
     }
+  }
+
+  function redirectUrl() {
+    const redirect = new URL('/', location.origin);
+    redirect.searchParams.set('account', '1');
+    return redirect.href;
+  }
+
+  function chooseMode(next) {
+    registering = next;
+    status.textContent = '';
+    renderAccountMode();
+    get(next ? 'register-email' : 'account-email').focus();
   }
 
   try {
@@ -72,14 +105,43 @@
       if (!dialog.open) dialog.showModal();
     });
   }
+  renderAccountMode();
   client.auth.onAuthStateChange((_event, session) => showUser(session?.user));
+  loginChoice.addEventListener('click', () => chooseMode(false));
+  registerChoice.addEventListener('click', () => chooseMode(true));
+  registration.addEventListener('submit', async event => {
+    event.preventDefault();
+    const email = get('register-email').value.trim();
+    const signupPassword = get('register-password');
+    const result = await submit(event.submitter, () => client.auth.signUp({
+      email, password: signupPassword.value, options: {emailRedirectTo: redirectUrl()}
+    }), data => data.session ? 'Dein Konto ist bereit.' : 'Schau in deinen Posteingang und bestätige deine E-Mail-Adresse.');
+    if (result) {
+      signupPassword.value = '';
+      get('account-email').value = email;
+      if (!result.data.session) {
+        registering = false;
+        renderAccountMode();
+      }
+    }
+  });
   login.addEventListener('submit', event => {
     event.preventDefault();
-    const redirect = new URL('/', location.origin);
-    redirect.searchParams.set('account', '1');
+    const email = get('account-email').value.trim();
+    if (event.submitter?.value !== 'email') {
+      if (!password.value) {
+        status.textContent = 'Gib dein Passwort ein oder fordere einen Anmeldelink an.';
+        password.focus();
+        return;
+      }
+      submit(event.submitter || login.querySelector('button'), () => client.auth.signInWithPassword({
+        email, password: password.value
+      }), 'Du bist angemeldet.');
+      return;
+    }
     submit(event.submitter, () => client.auth.signInWithOtp({
-      email: get('account-email').value.trim(),
-      options: {emailRedirectTo: redirect.href}
+      email,
+      options: {emailRedirectTo: redirectUrl(), shouldCreateUser: false}
     }), 'Anmeldelink angefordert. Schau in deinen Posteingang.');
   });
   get('account-name-form').addEventListener('submit', event => {
@@ -91,6 +153,7 @@
     }
     submit(event.submitter, () => client.auth.updateUser({data: {display_name: displayName}}), 'Anzeigename gespeichert.');
   });
+  get('account-play').addEventListener('click', () => dialog.close());
   get('account-logout').addEventListener('click', event => {
     submit(event.currentTarget, () => client.auth.signOut({scope: 'local'}), 'Du bist abgemeldet.');
   });

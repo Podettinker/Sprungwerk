@@ -217,3 +217,6 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #account-logout { margin-top: 12px; }
 #quick-controls:not([hidden]) { margin-bottom: 10px; }
 #quick-search { color: var(--lime); }
+#account-choices { margin-top: 12px; }
+#account-choices[hidden] { display: none; }
+#account-choices [aria-pressed="true"] { border-color: var(--lime); color: var(--lime); }

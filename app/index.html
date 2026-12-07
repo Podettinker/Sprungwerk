@@ -7,19 +7,19 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=2.5">
-<script src="qrcode.js?v=2.5" defer></script>
-<script src="versus.js?v=2.5" defer></script>
-<script src="spiel.js?v=2.5" defer></script>
-<script src="supabase.js?v=2.5" defer></script>
-<script src="account.js?v=2.5" defer></script>
+<link rel="stylesheet" href="style.css?v=2.7">
+<script src="qrcode.js?v=2.7" defer></script>
+<script src="versus.js?v=2.7" defer></script>
+<script src="spiel.js?v=2.7" defer></script>
+<script src="supabase.js?v=2.7" defer></script>
+<script src="account.js?v=2.7" defer></script>
 </head>
 <body>
 <header class="top">
   <div class="brand"><span aria-hidden="true">♞</span> SPRUNGWERK</div>
   <div class="top-actions">
     <div class="records" id="records"></div>
-    <button id="account-toggle" class="secondary" type="button" hidden>Anmelden</button>
+    <button id="account-toggle" class="secondary" type="button" hidden>Einloggen</button>
     <button id="versus-toggle" class="secondary" type="button">Versus</button>
     <button id="daily-toggle" class="secondary" type="button">Tagesrennen</button>
   </div>
@@ -115,7 +115,7 @@
       <button type="button" class="secondary" id="mode-solo"><strong>Solo</strong><span>Parkours auf Zeit</span></button>
       <button type="button" class="secondary" id="mode-versus"><strong>Versus</strong><span>Live gegen einen Mitspieler</span></button>
     </div>
-    <button id="mode-account" class="secondary" type="button" hidden>Anmelden</button>
+    <button id="mode-account" class="secondary" type="button" hidden>Einloggen</button>
     <p id="mode-error" role="status" hidden></p>
   </dialog>
   <dialog id="versus-result" aria-labelledby="versus-result-title">
@@ -135,11 +135,27 @@
       <form method="dialog"><button class="secondary" aria-label="Konto schließen">×</button></form>
     </div>
     <p id="account-status" role="status"></p>
+    <div class="versus-actions" id="account-choices" aria-label="Kontoaktion">
+      <button type="button" class="secondary" id="account-show-login" aria-pressed="true">Einloggen</button>
+      <button type="button" class="secondary" id="account-show-register" aria-pressed="false">Registrieren</button>
+    </div>
     <form id="account-login" class="account-form">
-      <p>Wir schicken dir einen Anmeldelink. Öffne ihn in demselben Browser.</p>
       <label for="account-email">E-Mail-Adresse</label>
       <input id="account-email" type="email" autocomplete="email" required>
-      <button class="secondary">Anmeldelink senden</button>
+      <label for="account-password">Passwort</label>
+      <input id="account-password" type="password" autocomplete="current-password">
+      <div class="versus-actions">
+        <button class="secondary" value="password">Mit Passwort einloggen</button>
+        <button class="secondary" value="email">Anmeldelink senden</button>
+      </div>
+    </form>
+    <form id="account-register" class="account-form" hidden>
+      <label for="register-email">E-Mail-Adresse</label>
+      <input id="register-email" type="email" autocomplete="email" required>
+      <label for="register-password">Neues Passwort</label>
+      <input id="register-password" type="password" minlength="8" autocomplete="new-password" required>
+      <p>Mindestens 8 Zeichen. Öffne den Bestätigungslink im selben Browser.</p>
+      <button class="secondary">Konto erstellen</button>
     </form>
     <div id="account-profile" hidden>
       <p id="account-identity"></p>
@@ -148,6 +164,7 @@
         <input id="account-name" type="text" autocomplete="nickname" minlength="2" maxlength="24" required>
         <button class="secondary">Anzeigename speichern</button>
       </form>
+      <button id="account-play" class="secondary" type="button">Zum Spiel</button>
       <button id="account-logout" class="secondary" type="button">Abmelden</button>
     </div>
   </dialog>
