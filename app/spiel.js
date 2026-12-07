@@ -247,7 +247,11 @@ if (typeof document !== 'undefined') {
   const hintsToggle = get('hints-toggle');
 
   const countdownMs = 3000;
-  const randomSoloSeed = () => Math.floor(Math.random() * 9999) + 1;
+  function randomSoloSeed(exclude) {
+    const hasExcludedSeed = exclude >= 1 && exclude <= 9999;
+    const seed = Math.floor(Math.random() * (hasExcludedSeed ? 9998 : 9999)) + 1;
+    return hasExcludedSeed && seed >= exclude ? seed + 1 : seed;
+  }
   const mapInput = get('solo-map-id');
   const mapLink = get('solo-map-link');
   const mapInfo = get('solo-map-info');
@@ -547,7 +551,6 @@ if (typeof document !== 'undefined') {
       mapLink.href = '?map=' + id;
       mapLink.setAttribute('aria-label', 'Open map ' + id);
     }
-    get('new').disabled = level >= maxSoloSeed;
     get('size').disabled = versus || Boolean(daily);
     get('size').hidden = Boolean(daily);
     get('new').hidden = versus || Boolean(daily);
@@ -671,7 +674,7 @@ if (typeof document !== 'undefined') {
         write(ghostsKey, ghosts);
       }
       get('run-result-title').textContent = daily ? 'Daily race complete!' : 'Course complete!';
-      get('run-next').hidden = Boolean(daily) || level >= maxSoloSeed;
+      get('run-next').hidden = Boolean(daily);
       dailyResult.hidden = !officialRun;
       if (officialRun) {
         finishPending = true;
@@ -850,8 +853,7 @@ if (typeof document !== 'undefined') {
     }
   }
   get('new').addEventListener('click', () => {
-    if (level >= maxSoloSeed) return;
-    void prepareSolo(sizeName, level + 1);
+    void prepareSolo(sizeName, randomSoloSeed(level));
   });
   if (location.protocol === 'https:') {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
