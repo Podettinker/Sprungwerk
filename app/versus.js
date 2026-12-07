@@ -36,22 +36,24 @@ function installVersus(game) {
     const done = data.complete || data.player.finishedAt !== null || data.player.gaveUp;
     if (!done) return;
     const won = data.winner === data.player.id;
-    get('versus-result-title').textContent = won ? 'Du hast gewonnen!' : data.player.gaveUp ? 'Du hast aufgegeben' : 'Dein Mitspieler hat gewonnen';
-    get('versus-result-text').textContent = data.complete
-      ? 'Du ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] + ' Gegner' +
-        (data.seriesOver ? ' · Serie beendet' : '')
-      : 'Dein Mitspieler kann den Lauf noch beenden.';
+    get('versus-result-title').textContent = won ? 'You won!' : data.player.gaveUp ? 'You forfeited' : 'Your opponent won';
+    const ownTime = data.player.finishedAt === null ? '' :
+      'Your time ' + ((data.player.finishedAt - data.start) / 1000).toFixed(2) + ' s · ' + data.player.moves + ' jumps · ';
+    get('versus-result-text').textContent = ownTime + (data.complete
+      ? 'You ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] + ' Opponent' +
+        (data.seriesOver ? ' · Series complete' : '')
+      : 'Your opponent can still finish.');
     result.classList.toggle('winner', won);
     get('result-same').hidden = get('result-next').hidden = data.quick || data.departed || ratingPending(data) || !(data.host && data.complete && !data.seriesOver);
     const rematch = get('result-rematch');
     rematch.hidden = !data.quick || !data.complete || data.departed;
     rematch.disabled = data.rematch || ratingPending(data);
-    rematch.textContent = data.rematch ? 'Warte auf Revanche …' : data.opponentRematch ? 'Revanche annehmen' : 'Revanche';
+    rematch.textContent = data.rematch ? 'Waiting for rematch…' : data.opponentRematch ? 'Accept rematch' : 'Rematch';
     const rating = data.rating;
     get('versus-rating').textContent = !rating ? '' : rating.result
-      ? (rating.result.points > 0 ? '+' : '') + rating.result.points + ' Elo · Neu ' + rating.result.total
-      : !rating.enabled ? 'Elo ist noch nicht eingerichtet.'
-      : rating.failed ? 'Das Rating konnte nicht gespeichert werden.' : 'Elo wird gespeichert …';
+      ? (rating.result.points > 0 ? '+' : '') + rating.result.points + ' Elo · New rating ' + rating.result.total
+      : !rating.enabled ? 'Elo is not configured yet.'
+      : rating.failed ? 'Could not save your rating.' : 'Saving Elo…';
     get('result-search').hidden = !data.quick || !data.complete;
     get('result-setup').hidden = data.quick || data.departed || ratingPending(data) || !(data.host && data.complete && data.seriesOver);
     if (announcedRound !== data.round) {
@@ -75,22 +77,22 @@ function installVersus(game) {
     box.replaceChildren();
     if (data.quick || !data.host || data.opponent) return;
     if (location.hostname === '127.0.0.1' && session.addresses.length === 0) {
-      box.textContent = 'Der Host hat gerade keine LAN-Adresse. Verbindet beide Geräte mit demselben Netzwerk.';
+      box.textContent = 'The host has no LAN address. Connect both devices to the same network.';
     }
     const urls = session.addresses.length ? session.addresses : location.hostname === '127.0.0.1'
       ? [] : [new URL('/?room=' + data.code, location.href).href];
     if (!urls.length) return;
     const label = document.createElement('p');
-    label.textContent = 'Raum ' + data.code + ' · Mit der Handykamera scannen oder den Link teilen.';
+    label.textContent = 'Room ' + data.code + ' · Scan with your phone camera or share the link.';
     const image = document.createElement('img');
     image.className = 'invite-qr';
     image.width = image.height = 156;
-    image.alt = 'QR-Code für Raum ' + data.code;
+    image.alt = 'QR code for room ' + data.code;
     const link = document.createElement('a');
     const copy = document.createElement('button');
     copy.type = 'button';
     copy.className = 'secondary';
-    copy.textContent = 'Link kopieren';
+    copy.textContent = 'Copy link';
     const feedback = document.createElement('span');
     feedback.id = 'invite-copy-status';
     feedback.setAttribute('role', 'status');
@@ -104,7 +106,7 @@ function installVersus(game) {
       try {
         await navigator.clipboard.writeText(url);
         fallback.hidden = true;
-        feedback.textContent = 'Link kopiert.';
+        feedback.textContent = 'Link copied.';
       } catch {
         fallback.value = url;
         fallback.hidden = false;
@@ -113,9 +115,9 @@ function installVersus(game) {
         if (document.execCommand('copy')) {
           fallback.hidden = true;
           copy.focus();
-          feedback.textContent = 'Link kopiert.';
+          feedback.textContent = 'Link copied.';
         } else {
-          feedback.textContent = 'Der Link ist markiert. Du kannst ihn jetzt kopieren.';
+          feedback.textContent = 'The link is selected. You can copy it now.';
         }
       }
     });
@@ -154,7 +156,7 @@ function installVersus(game) {
     get('versus-setup').hidden = !edit;
     get('versus-host-settings').hidden = !edit;
     get('invite-account-controls').hidden = true;
-    if (!data.quick) get('versus-title').textContent = data.ranked ? 'Privatraum · Ranked' : 'Privatraum · Unranked';
+    if (!data.quick) get('versus-title').textContent = data.ranked ? 'Private room · Ranked' : 'Private room · Unranked';
     get('versus-leave').hidden = false;
     get('versus-create').hidden = true;
     get('versus-join').hidden = true;
@@ -176,11 +178,11 @@ function installVersus(game) {
     const between = !data.quick && data.host && !data.ended && !data.departed && !ratingPending(data) && !data.setup && (data.start === null || data.complete);
     get('versus-room-setup').hidden = !between;
     start.hidden = !between || !data.opponent || data.seriesOver;
-    start.textContent = data.start === null ? 'Rennen starten'
-      : 'Nächstes Rennen · gleiche Karte';
+    start.textContent = data.start === null ? 'Start race'
+      : 'Next race · same course';
     const newMap = get('versus-new-map');
     newMap.hidden = start.hidden || data.start === null;
-    newMap.textContent = 'Nächstes Rennen · neue Karte';
+    newMap.textContent = 'Next race · new course';
     if (change) showInvites(data);
     game.state(data, data.now + (performance.now() - sentAt) / 2 - performance.now(), focus);
     if (change) updateResult(data);
@@ -189,7 +191,7 @@ function installVersus(game) {
       window.dispatchEvent(new CustomEvent('sprungwerk-elo', {detail: previousElo}));
     }
     if (data.ended) {
-      message.textContent = invited ? 'Der Raum wurde geschlossen.' : 'Der Raum wurde verlassen. Öffne Versus erneut für ein neues Rennen.';
+      message.textContent = invited ? 'The room was closed.' : 'The room was closed. Open Versus to start another race.';
       clearInterval(timer);
     }
   }
@@ -214,9 +216,9 @@ function installVersus(game) {
       if (data.ticket) {
         if (!ticket) timer = setInterval(() => request('quick-state', {ticket}), 500);
         ticket = data.ticket;
-        quickButton.textContent = 'Suche abbrechen';
+        quickButton.textContent = 'Cancel search';
         get('versus-setup').hidden = true;
-        message.textContent = 'Gegner wird gesucht …';
+        message.textContent = 'Looking for an opponent…';
         return;
       }
       if (data.token) {
@@ -240,8 +242,8 @@ function installVersus(game) {
         }
         if (session) message.dataset.offline = 'true';
         message.textContent = session
-          ? 'Verbindung unterbrochen. Versuche, den Raum wieder zu erreichen …'
-          : error.message === 'Failed to fetch' ? 'Der Spielserver ist nicht erreichbar.' : error.message;
+          ? 'Connection lost. Trying to rejoin…'
+          : error.message === 'Failed to fetch' ? 'Could not reach the game server.' : error.message;
       }
     } finally {
       if (attempt === generation) {
@@ -271,7 +273,7 @@ function installVersus(game) {
     get('versus-leave').hidden = invited;
     get('versus-opponent').hidden = true;
     currentMode = mode;
-    get('versus-title').textContent = invited ? 'Rennen beitreten' : 'VERSUS · LIVE-RENNEN';
+    get('versus-title').textContent = invited ? 'Join race' : 'VERSUS · LIVE RACE';
     modeControls.hidden = invited;
     rankedMode.setAttribute('aria-pressed', String(mode === 'ranked'));
     casualMode.setAttribute('aria-pressed', String(mode === 'casual'));
@@ -282,7 +284,7 @@ function installVersus(game) {
     quickControls.hidden = invited || (mode !== 'ranked' && mode !== 'casual');
     quickButton.hidden = mode === 'ranked' && !window.sprungwerkAccount;
     get('quick-unavailable').hidden = mode !== 'ranked' || Boolean(window.sprungwerkAccount);
-    quickButton.textContent = 'Gegner suchen';
+    quickButton.textContent = 'Find opponent';
     get('versus-create').hidden = false;
     get('versus-join').hidden = false;
     get('versus-score').hidden = true;
@@ -295,17 +297,17 @@ function installVersus(game) {
     get('versus-action-error').hidden = true;
     updateHandicapFields();
     get('versus-invite').replaceChildren();
-    message.textContent = invited ? 'Einladung zu Raum ' + inviteCode + '.'
-      : mode === 'private' ? 'Eröffne einen Raum oder tritt mit einem Raumcode bei.'
-      : mode === 'casual' ? 'Spiel gegen einen zufälligen Gegner. Ein Konto ist dafür nicht nötig.'
-      : mode === 'ranked' ? 'Ein Rennen auf einer extragroßen Karte mit zufälliger roter Figur.' : '';
+    message.textContent = invited ? 'Invitation to room ' + inviteCode + '.'
+      : mode === 'private' ? 'Create a room or enter a room code to join.'
+      : mode === 'casual' ? 'Play a random opponent. No account is needed.'
+      : mode === 'ranked' ? 'Race on an extra-large course with a random red piece.' : '';
     game.enter();
   }
 
   function leave() {
     if (panel.hidden) return true;
     if (snapshot?.start !== null && snapshot?.start !== undefined && !snapshot.complete && !snapshot.ended &&
-        !window.confirm('Das Rennen läuft noch. Möchtest du es verlassen?')) return false;
+        !window.confirm('The race is still running. Leave the room?')) return false;
     stop();
     if (invited) {
       open();
@@ -319,7 +321,7 @@ function installVersus(game) {
   toggle.addEventListener('click', async () => {
     if (window.sprungwerkDesktop) {
       try { await window.sprungwerkDesktop.openVersus(); }
-      catch { get('status').textContent = 'Der lokale Spielserver konnte nicht gestartet werden.'; }
+      catch { get('status').textContent = 'Could not start the local game server.'; }
       return;
     }
     if (panel.hidden) {
@@ -355,7 +357,7 @@ function installVersus(game) {
     if (attempt !== generation || panel.hidden) return;
     if (!token) {
       window.sprungwerkAccount?.open();
-      message.textContent = 'Melde dich für die Gegnersuche an.';
+      message.textContent = 'Log in to find a ranked opponent.';
       return;
     }
     await request('quick-search', {}, token);
@@ -391,12 +393,12 @@ function installVersus(game) {
       const token = await window.sprungwerkAccount?.accessToken();
       if (attempt === generation && !panel.hidden) request(action, data, token);
     } catch {
-      if (attempt === generation) message.textContent = 'Die Anmeldung konnte nicht geprüft werden. Versuche es erneut.';
+      if (attempt === generation) message.textContent = 'Could not check your login. Try again.';
     }
   }
   if (invited) {
     Promise.resolve(window.sprungwerkAccountReady).then(() => {
-      if (!window.sprungwerkAccount) get('invite-identity').textContent = 'Die Anmeldung ist hier gerade nicht verfügbar.';
+      if (!window.sprungwerkAccount) get('invite-identity').textContent = 'Login is currently unavailable.';
     });
   }
   get('versus-create').addEventListener('click', () => privateRequest('create', settings()));
@@ -417,7 +419,7 @@ function installVersus(game) {
     if (snapshot) request('restart-run', {round: snapshot.round, attempt: snapshot.player.attempt});
   });
   get('versus-give-up').addEventListener('click', () => {
-    if (snapshot && window.confirm('Diesen Lauf aufgeben?')) request('give-up', {round: snapshot.round});
+    if (snapshot && window.confirm('Forfeit this run?')) request('give-up', {round: snapshot.round});
   });
   window.addEventListener('pagehide', () => {
     if (ticket) navigator.sendBeacon('/api/versus', JSON.stringify({action: 'quick-cancel', ticket}));
@@ -432,7 +434,7 @@ function installVersus(game) {
     if (!board.open) board.showModal();
     rows.replaceChildren();
     table.hidden = true;
-    info.textContent = 'Rangliste wird geladen …';
+    info.textContent = 'Loading leaderboard…';
     try {
       const response = await fetch('/api/leaderboard', {signal: AbortSignal.timeout(6000)});
       const data = await response.json();
@@ -444,9 +446,9 @@ function installVersus(game) {
         }
       }
       table.hidden = !data.players.length;
-      info.textContent = data.players.length ? '' : 'Es gibt noch keine gewerteten Spiele.';
+      info.textContent = data.players.length ? '' : 'No ranked matches yet.';
     } catch (error) {
-      info.textContent = error.message || 'Die Rangliste ist gerade nicht verfügbar.';
+      info.textContent = error.message || 'The leaderboard is currently unavailable.';
     }
   });
 

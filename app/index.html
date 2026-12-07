@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="de">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -7,101 +7,101 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.3.1">
-<script src="qrcode.js?v=3.3.1" defer></script>
-<script src="supabase.js?v=3.3.1" defer></script>
-<script src="account.js?v=3.3.1" defer></script>
-<script src="versus.js?v=3.3.1" defer></script>
-<script src="spiel.js?v=3.3.1" defer></script>
+<link rel="stylesheet" href="style.css?v=3.4.0">
+<script src="qrcode.js?v=3.4.0" defer></script>
+<script src="supabase.js?v=3.4.0" defer></script>
+<script src="account.js?v=3.4.0" defer></script>
+<script src="versus.js?v=3.4.0" defer></script>
+<script src="spiel.js?v=3.4.0" defer></script>
 </head>
 <body>
 <header class="top">
-  <a class="brand" id="home-link" href="/" aria-label="Sprungwerk, Startseite"><span aria-hidden="true">♞</span> SPRUNGWERK</a>
-  <nav class="top-nav" aria-label="Spielmodi">
+  <a class="brand" id="home-link" href="/" aria-label="Sprungwerk home"><span aria-hidden="true">♞</span> SPRUNGWERK</a>
+  <nav class="top-nav" aria-label="Game modes">
     <button id="solo-nav" class="secondary" type="button" aria-current="page">Solo</button>
     <button id="versus-toggle" class="secondary" type="button">Versus</button>
-    <button id="daily-toggle" class="secondary" type="button">Tagesrennen</button>
-    <button id="leaderboard-open" class="secondary" type="button">Rangliste</button>
+    <button id="daily-toggle" class="secondary" type="button">Daily race</button>
+    <button id="leaderboard-open" class="secondary" type="button">Leaderboard</button>
   </nav>
   <div class="top-actions">
     <div class="records" id="records"></div>
     <span id="account-elo" hidden></span>
-    <button id="account-toggle" class="secondary" type="button" hidden>Einloggen</button>
+    <button id="account-toggle" class="secondary" type="button" hidden>Log in</button>
   </div>
 </header>
 <main>
   <section class="intro">
     <h1>Sprungwerk</h1>
-    <p>Fange alle Bauern und erreiche die Zielflagge so schnell wie möglich.</p>
+    <p>Capture all the pawns and reach the flag as fast as you can.</p>
   </section>
   <section id="solo-setup" class="panel mode-setup" aria-labelledby="solo-title" hidden>
-    <h2 id="solo-title">Solo-Parkour</h2>
+    <h2 id="solo-title">Solo courses</h2>
     <form id="solo-start-form" class="versus-actions">
-      <label for="solo-size">Größe</label>
+      <label for="solo-size">Size</label>
       <select id="solo-size"></select>
-      <label><input id="solo-hints" type="checkbox"> Mögliche Züge anzeigen</label>
-      <button class="secondary">Parkour starten</button>
+      <label><input id="solo-hints" type="checkbox"> Show legal moves</label>
+      <button class="secondary">Start course</button>
     </form>
   </section>
   <section id="daily-setup" class="panel mode-setup" aria-labelledby="daily-title" hidden>
-    <h2 id="daily-title">Tagesrennen</h2>
+    <h2 id="daily-title">Daily race</h2>
     <p id="daily-date"></p>
+    <p id="daily-status" role="status" hidden></p>
     <div class="versus-actions">
-      <button id="daily-practice" class="secondary" type="button">Übungslauf starten</button>
-      <button id="daily-ranked" class="secondary" type="button">Gewerteten Lauf starten</button>
-      <button id="daily-board-open" class="secondary" type="button">Tagesrangliste</button>
+      <button id="daily-ranked" class="secondary" type="button">Start daily race</button>
+      <button id="daily-board-open" class="secondary" type="button">Daily leaderboard</button>
     </div>
   </section>
   <section class="panel versus" id="versus" hidden>
-    <h2 id="versus-title">VERSUS · LIVE-RENNEN</h2>
+    <h2 id="versus-title">VERSUS · LIVE RACE</h2>
     <div id="versus-modes" class="mode-actions" hidden>
-      <button id="versus-ranked-mode" class="secondary" type="button" aria-pressed="false"><strong>Ranked</strong><span>Automatische Gegnersuche mit Elo</span></button>
-      <button id="versus-casual-mode" class="secondary" type="button" aria-pressed="false"><strong>Schnellspiel</strong><span>Gegner suchen ohne Konto und Elo</span></button>
-      <button id="versus-private-mode" class="secondary" type="button" aria-pressed="false"><strong>Privaträume</strong><span>Freunde per Link oder QR einladen</span></button>
+      <button id="versus-ranked-mode" class="secondary" type="button" aria-pressed="false"><strong>Ranked</strong><span>Online matchmaking with Elo</span></button>
+      <button id="versus-casual-mode" class="secondary" type="button" aria-pressed="false"><strong>Quick play</strong><span>Find an opponent without an account or Elo</span></button>
+      <button id="versus-private-mode" class="secondary" type="button" aria-pressed="false"><strong>Private rooms</strong><span>Invite friends by link or QR code</span></button>
     </div>
     <div class="versus-actions" id="quick-controls" hidden>
-      <button id="quick-search" class="secondary" type="button">Gegner suchen</button>
-      <span id="quick-unavailable" hidden>Ranked ist in der Online-Version verfügbar.</span>
+      <button id="quick-search" class="secondary" type="button">Find opponent</button>
+      <span id="quick-unavailable" hidden>Ranked play is available online.</span>
     </div>
     <div id="versus-setup" class="versus-actions">
       <div id="versus-host-settings" class="versus-actions">
-        <label for="versus-rated">Wertung</label>
+        <label for="versus-rated">Rating</label>
         <select id="versus-rated"><option value="unranked">Unranked</option><option value="ranked">Ranked</option></select>
-        <label for="versus-size">Größe</label>
+        <label for="versus-size">Size</label>
         <select id="versus-size">
-          <option value="small">Klein</option><option value="medium" selected>Mittel</option>
-          <option value="large">Groß</option><option value="extra">Extra groß</option>
+          <option value="small">Small</option><option value="medium" selected>Medium</option>
+          <option value="large">Large</option><option value="extra">Extra large</option>
         </select>
-        <label><input id="versus-hints" type="checkbox" checked> Mögliche Züge anzeigen</label>
+        <label><input id="versus-hints" type="checkbox" checked> Show legal moves</label>
         <label for="versus-target">First to</label>
         <select id="versus-target"><option>1</option><option selected>3</option><option>5</option><option>10</option></select>
-        <label for="versus-enemy">Rote Figur</label>
+        <label for="versus-enemy">Red piece</label>
         <select id="versus-enemy">
-          <option value="none">Aus</option><option value="random">Zufällig</option><option value="rook">Turm</option><option value="bishop">Läufer</option>
-          <option value="king">König</option><option value="queen">Dame</option>
+          <option value="none">Off</option><option value="random">Random</option><option value="rook">Rook</option><option value="bishop">Bishop</option>
+          <option value="king">King</option><option value="queen">Queen</option>
         </select>
         <label for="versus-handicap">Handicap</label>
         <select id="versus-handicap">
-          <option value="off">Aus</option><option value="elo">Nach Elo</option><option value="manual">Manuell</option>
+          <option value="off">Off</option><option value="elo">By Elo</option><option value="manual">Manual</option>
         </select>
         <div id="versus-extra-fields" class="versus-actions" hidden>
-          <label for="versus-extra-host">Zusatzfiguren für Host</label>
+          <label for="versus-extra-host">Extra pieces for host</label>
           <input id="versus-extra-host" type="number" min="0" max="20" value="0">
-          <label for="versus-extra-guest">Zusatzfiguren für Gast</label>
+          <label for="versus-extra-guest">Extra pieces for guest</label>
           <input id="versus-extra-guest" type="number" min="0" max="20" value="0">
         </div>
-        <button id="versus-save-setup" class="secondary" hidden>Übernehmen</button>
-        <button id="versus-cancel-setup" class="secondary" hidden>Zurück</button>
-        <small id="versus-setup-note" hidden>Geänderte Regeln starten eine neue Serie bei 0:0.</small>
-        <button id="versus-create" class="secondary">Raum eröffnen</button>
+        <button id="versus-save-setup" class="secondary" hidden>Apply</button>
+        <button id="versus-cancel-setup" class="secondary" hidden>Back</button>
+        <small id="versus-setup-note" hidden>Changing the rules resets the series score to 0:0.</small>
+        <button id="versus-create" class="secondary">Create room</button>
       </div>
       <div id="invite-account-controls" class="versus-actions" hidden>
-        <span id="invite-identity" role="status">Anmeldung wird geprüft …</span>
-        <button id="invite-account" class="secondary" type="button" disabled>Einloggen</button>
+        <span id="invite-identity" role="status">Checking login…</span>
+        <button id="invite-account" class="secondary" type="button" disabled>Log in</button>
       </div>
       <form id="versus-join">
-        <input id="versus-code" aria-label="Raumcode" placeholder="Raumcode" required maxlength="6" pattern="[A-Fa-f0-9]{6}" autocomplete="off">
-        <button class="secondary">Beitreten</button>
+        <input id="versus-code" aria-label="Room code" placeholder="Room code" required maxlength="6" pattern="[A-Fa-f0-9]{6}" autocomplete="off">
+        <button class="secondary">Join</button>
       </form>
     </div>
     <div class="versus-scorebar">
@@ -113,135 +113,146 @@
     <p id="versus-action-error" role="status" hidden></p>
     <div id="versus-invite"></div>
     <div class="versus-actions">
-      <button id="versus-start" class="secondary" hidden>Rennen starten</button>
-      <button id="versus-new-map" class="secondary" hidden>Revanche · neue Karte</button>
-      <button id="versus-room-setup" class="secondary" hidden>Raum-Setup</button>
-      <button id="versus-leave" class="secondary" hidden>Verlassen</button>
-      <button id="versus-restart" class="secondary" hidden>Zum Start</button>
-      <button id="versus-give-up" class="secondary" hidden>Aufgeben</button>
+      <button id="versus-start" class="secondary" hidden>Start race</button>
+      <button id="versus-new-map" class="secondary" hidden>Rematch · new course</button>
+      <button id="versus-room-setup" class="secondary" hidden>Room settings</button>
+      <button id="versus-leave" class="secondary" hidden>Leave</button>
+      <button id="versus-restart" class="secondary" hidden>Back to start</button>
+      <button id="versus-give-up" class="secondary" hidden>Forfeit</button>
     </div>
   </section>
   <div class="layout" id="game-layout" hidden>
-    <section class="arena" aria-label="Parkour">
+    <section class="arena" aria-label="Course">
       <div class="arena-head"><h2 id="course"></h2><div class="course-controls">
         <span id="level"></span>
-        <label for="size">Größe</label>
-        <select id="size">
-          <option value="small">Klein · 5 × 7</option>
-          <option value="medium">Mittel · 7 × 9</option>
-          <option value="large">Groß · 9 × 13</option>
-          <option value="extra">Extra groß · 11 × 17</option>
+        <label for="size">Size</label>
+        <select id="size" aria-label="Course size">
+          <option value="small">Small · 5 × 7</option>
+          <option value="medium">Medium · 7 × 9</option>
+          <option value="large">Large · 9 × 13</option>
+          <option value="extra">Extra large · 11 × 17</option>
         </select>
+        <button id="new" class="secondary" hidden>Next course →</button>
       </div></div>
-      <div class="board-frame"><div class="board" id="board" aria-label="Spielfeld"></div></div>
-      <div class="legend"><span><i class="start"></i> Start</span><span id="hint-key"><i class="possible"></i> Möglicher Zug</span><span><b class="pawn-glyph pawn-key" aria-hidden="true"></b> Bauer</span><span><i class="fragile"></i> Nur einmal</span><span id="opponent-key" hidden><i class="opponent"></i> Gegner</span><span><i class="goal"></i> Ziel</span></div>
+      <div class="board-frame"><div class="board" id="board" aria-label="Board"></div></div>
+      <div class="legend"><span><i class="start"></i> Start</span><span id="hint-key"><i class="possible"></i> Legal move</span><span><b class="pawn-glyph pawn-key" aria-hidden="true"></b> Pawn</span><span><i class="fragile"></i> Single-use</span><span id="opponent-key" hidden><i class="opponent"></i> Opponent</span><span><i class="goal"></i> Finish</span></div>
     </section>
     <aside>
       <section class="panel clock">
-        <h2>ZEIT</h2>
+        <h2>TIME</h2>
         <div id="time">00:00.00</div>
-        <div class="stats"><span id="moves">0 Züge</span><span id="pawns"></span><span id="best"></span></div>
+        <div class="stats"><span id="moves">0 jumps</span><span id="pawns"></span><span id="best"></span></div>
         <p id="solo-countdown" role="status" hidden></p>
-        <button id="restart" class="secondary">↻ Neustart</button>
+        <button id="restart" class="secondary">↻ Restart</button>
       </section>
       <section class="panel" id="medal-panel">
-        <h2>ZEITMEDAILLEN</h2>
-        <button id="hints-toggle" class="secondary" type="button" aria-pressed="true"><span>Mögliche Züge anzeigen</span><span id="hints-state" aria-hidden="true">An</span></button>
+        <h2>TIME MEDALS</h2>
+        <button id="hints-toggle" class="secondary" type="button" aria-pressed="true"><span>Show legal moves</span><span id="hints-state" aria-hidden="true">On</span></button>
         <div id="medals"></div>
       </section>
       <section class="panel ghost-panel" id="ghost-panel">
-        <h2><span aria-hidden="true">♞</span> GEISTRENNEN</h2>
-        <label><input id="ghost-enabled" type="checkbox" checked> Geist anzeigen</label>
+        <h2><span aria-hidden="true">♞</span> GHOST RACE</h2>
+        <label><input id="ghost-enabled" type="checkbox" checked> Show ghost</label>
         <p id="ghost-description"></p>
       </section>
-      <section class="panel help"><h2>SO SPRINGST DU</h2><p>Springe zwei Felder in eine Richtung und eins quer. Fange alle Bauern und erreiche die Flagge. Violette Felder mit einer 1 verschwinden beim Verlassen.</p></section>
+      <section class="panel help"><h2>HOW TO PLAY</h2><p>Jump two squares in one direction and one across. Capture every pawn and reach the flag. Purple tiles marked 1 disappear when you leave them.</p></section>
     </aside>
   </div>
   <p id="status" role="status"></p>
-  <footer><button id="new" class="secondary">Neuer Parkour →</button><a id="download" href="/download.html" hidden>↓ Windows-Installer</a></footer>
+  <footer><a id="download" href="/download.html" hidden>↓ Windows installer</a></footer>
+  <dialog id="run-result" class="winner" aria-labelledby="run-result-title">
+    <h2 id="run-result-title">Course complete!</h2>
+    <p id="run-result-stats"></p>
+    <p id="run-result-daily" role="status" hidden></p>
+    <div class="versus-actions">
+      <button id="run-retry" type="button" class="secondary">Try again</button>
+      <button id="run-next" type="button" class="secondary">Next course</button>
+      <form method="dialog"><button class="secondary">Close</button></form>
+    </div>
+  </dialog>
   <dialog id="versus-result" aria-labelledby="versus-result-title">
     <h2 id="versus-result-title"></h2>
     <p id="versus-result-text"></p>
     <p id="versus-rating"></p>
     <div class="versus-actions">
-      <button id="result-rematch" type="button" class="secondary" hidden>Revanche</button>
-      <button id="result-search" type="button" class="secondary" hidden>Erneut Gegner suchen</button>
-      <button id="result-same" type="button" class="secondary" hidden>Gleiche Karte</button>
-      <button id="result-setup" type="button" class="secondary" hidden>Zum Raum-Setup</button>
-      <button id="result-next" type="button" class="secondary" hidden>Nächste Karte</button>
-      <form method="dialog"><button class="secondary">Schließen</button></form>
+      <button id="result-rematch" type="button" class="secondary" hidden>Rematch</button>
+      <button id="result-search" type="button" class="secondary" hidden>Find another opponent</button>
+      <button id="result-same" type="button" class="secondary" hidden>Same course</button>
+      <button id="result-setup" type="button" class="secondary" hidden>Room settings</button>
+      <button id="result-next" type="button" class="secondary" hidden>Next course</button>
+      <form method="dialog"><button class="secondary">Close</button></form>
     </div>
   </dialog>
   <dialog id="account-dialog" aria-labelledby="account-title">
     <div class="account-head">
-      <h2 id="account-title">Dein Konto</h2>
-      <form method="dialog"><button class="secondary" aria-label="Konto schließen">×</button></form>
+      <h2 id="account-title">Your account</h2>
+      <form method="dialog"><button class="secondary" aria-label="Close account">×</button></form>
     </div>
     <p id="account-status" role="status"></p>
-    <div class="versus-actions" id="account-choices" aria-label="Kontoaktion">
-      <button type="button" class="secondary" id="account-show-login" aria-pressed="true">Einloggen</button>
-      <button type="button" class="secondary" id="account-show-register" aria-pressed="false">Registrieren</button>
+    <div class="versus-actions" id="account-choices" aria-label="Account action">
+      <button type="button" class="secondary" id="account-show-login" aria-pressed="true">Log in</button>
+      <button type="button" class="secondary" id="account-show-register" aria-pressed="false">Sign up</button>
     </div>
     <form id="account-login" class="account-form">
-      <label for="account-email">E-Mail-Adresse</label>
+      <label for="account-email">Email address</label>
       <input id="account-email" type="email" autocomplete="email" required>
-      <label for="account-password">Passwort</label>
+      <label for="account-password">Password</label>
       <input id="account-password" type="password" autocomplete="current-password">
       <div class="versus-actions">
-        <button class="secondary" value="password">Mit Passwort einloggen</button>
-        <button class="secondary" value="email">Anmeldelink senden</button>
-        <button class="secondary" value="reset">Passwort vergessen</button>
+        <button class="secondary" value="password">Log in with password</button>
+        <button class="secondary" value="email">Send login link</button>
+        <button class="secondary" value="reset">Forgot password</button>
       </div>
     </form>
     <form id="account-register" class="account-form" hidden>
-      <label for="register-email">E-Mail-Adresse</label>
+      <label for="register-email">Email address</label>
       <input id="register-email" type="email" autocomplete="email" required>
-      <label for="register-password">Neues Passwort</label>
+      <label for="register-password">New password</label>
       <input id="register-password" type="password" minlength="8" autocomplete="new-password" required>
-      <p>Mindestens 8 Zeichen. Öffne den Bestätigungslink im selben Browser.</p>
-      <button class="secondary">Konto erstellen</button>
+      <p>Use at least 8 characters. Open the confirmation link in the same browser.</p>
+      <button class="secondary">Create account</button>
     </form>
     <div id="account-profile" hidden>
       <p id="account-identity"></p>
       <p id="account-profile-elo" hidden></p>
       <form id="account-name-form" class="account-form">
-        <label for="account-name">Anzeigename</label>
+        <label for="account-name">Display name</label>
         <input id="account-name" type="text" autocomplete="nickname" minlength="2" maxlength="24" required>
-        <button class="secondary">Anzeigename speichern</button>
+        <button class="secondary">Save display name</button>
       </form>
       <details id="account-security">
-        <summary>E-Mail und Passwort verwalten</summary>
+        <summary>Manage email and password</summary>
         <form id="account-email-form" class="account-form">
-          <label for="profile-email">Neue E-Mail-Adresse</label>
+          <label for="profile-email">New email address</label>
           <input id="profile-email" type="email" autocomplete="email" required>
-          <button class="secondary">E-Mail ändern</button>
+          <button class="secondary">Change email</button>
         </form>
         <form id="account-password-form" class="account-form">
-          <label for="profile-password">Neues Passwort</label>
+          <label for="profile-password">New password</label>
           <input id="profile-password" type="password" minlength="8" autocomplete="new-password" required>
-          <button class="secondary">Passwort ändern</button>
+          <button class="secondary">Change password</button>
         </form>
       </details>
-      <button id="account-play" class="secondary" type="button">Zum Spiel</button>
-      <button id="account-logout" class="secondary" type="button">Abmelden</button>
+      <button id="account-play" class="secondary" type="button">Back to game</button>
+      <button id="account-logout" class="secondary" type="button">Log out</button>
     </div>
   </dialog>
   <dialog id="daily-board-dialog" aria-labelledby="daily-board-title">
     <div class="account-head">
-      <h2 id="daily-board-title">Tagesrangliste</h2>
-      <form method="dialog"><button class="secondary" aria-label="Tagesrangliste schließen">×</button></form>
+      <h2 id="daily-board-title">Daily leaderboard</h2>
+      <form method="dialog"><button class="secondary" aria-label="Close daily leaderboard">×</button></form>
     </div>
     <p id="daily-board-status" role="status"></p>
     <ol id="daily-board-players"></ol>
   </dialog>
   <dialog id="leaderboard-dialog" aria-labelledby="leaderboard-title">
     <div class="account-head">
-      <h2 id="leaderboard-title">Elo-Rangliste</h2>
-      <form method="dialog"><button class="secondary" aria-label="Rangliste schließen">×</button></form>
+      <h2 id="leaderboard-title">Elo leaderboard</h2>
+      <form method="dialog"><button class="secondary" aria-label="Close leaderboard">×</button></form>
     </div>
     <p id="leaderboard-status" role="status"></p>
     <table id="leaderboard-table" hidden>
-      <thead><tr><th>Platz</th><th>Spieler</th><th>Elo</th><th>Partien</th></tr></thead>
+      <thead><tr><th>Rank</th><th>Player</th><th>Elo</th><th>Games</th></tr></thead>
       <tbody id="leaderboard-players"></tbody>
     </table>
   </dialog>

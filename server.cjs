@@ -161,19 +161,19 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   async function publicProfile(identity) {
     const name = typeof identity.user_metadata?.display_name === 'string'
       ? identity.user_metadata.display_name.trim().slice(0, 24) : '';
-    if (!ratingsEnabled) return {name: name || 'Spieler', elo: null};
+    if (!ratingsEnabled) return {name: name || 'Player', elo: null};
     try {
       const row = (await ratingsRequest('sprungwerk_ratings?select=rating&account_id=eq.' +
         encodeURIComponent(identity.id) + '&limit=1'))[0];
-      return {name: name || 'Spieler', elo: row?.rating ?? 1000};
+      return {name: name || 'Player', elo: row?.rating ?? 1000};
     } catch {
-      return {name: name || 'Spieler', elo: null};
+      return {name: name || 'Player', elo: null};
     }
   }
 
   async function roomMember(req) {
     const identity = req.headers.authorization ? await verifiedIdentity(req) : null;
-    if (!identity || identity.error) return {account: null, profile: {name: 'Gast', elo: null}};
+    if (!identity || identity.error) return {account: null, profile: {name: 'Guest', elo: null}};
     const profile = await publicProfile(identity);
     return {account: {id: identity.id, name: profile.name}, profile};
   }
@@ -184,10 +184,10 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     !room.ratingMatch.rating && !room.ratingMatch.failed;
 
   function rankedError(accounts) {
-    if (!ratingsEnabled) return [503, {error: 'Elo ist noch nicht eingerichtet.'}];
-    if (accounts.some(account => !account)) return [401, {error: 'Für Ranked müssen beide Spieler eingeloggt sein.'}];
+    if (!ratingsEnabled) return [503, {error: 'Elo is not configured yet.'}];
+    if (accounts.some(account => !account)) return [401, {error: 'Both players must log in for ranked play.'}];
     if (accounts.length === 2 && accounts[0].id === accounts[1].id) {
-      return [409, {error: 'Für Ranked braucht ihr zwei verschiedene Konten.'}];
+      return [409, {error: 'Ranked play requires two different accounts.'}];
     }
     return null;
   }
@@ -257,7 +257,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const track = freshTrack(size, options.enemy, null, Boolean(options.handicap && options.handicap !== 'off'));
     const host = freshPlayer(randomBytes(24).toString('hex'), 0, track.course);
     const room = {code, size, ...options, ...track, scores: [0, 0], setup: false,
-      accounts: [null, null], ratingMatch: newRatingMatch(), players: [host], profiles: [{name: 'Gast', elo: null}, {name: 'Gast', elo: null}], lastActive: Date.now(), round: 0, revision: 0, start: null,
+      accounts: [null, null], ratingMatch: newRatingMatch(), players: [host], profiles: [{name: 'Guest', elo: null}, {name: 'Guest', elo: null}], lastActive: Date.now(), round: 0, revision: 0, start: null,
       winner: null, ended: false, patrolTick: -1, stopAt: null, piece: null, patrol: [], extraTracks: [[], []], extraTick: -1};
     rooms.set(code, room);
     return room;
@@ -271,7 +271,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   async function verifiedIdentity(req) {
     const bearer = req.headers.authorization;
     if (!bearer?.startsWith('Bearer ') || !supabaseUrl || !supabasePublishableKey?.startsWith('sb_publishable_')) {
-      return {status: 401, error: 'Melde dich für die Gegnersuche an.'};
+      return {status: 401, error: 'Log in to find a ranked opponent.'};
     }
     let identity;
     try {
@@ -280,14 +280,14 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
         signal: AbortSignal.timeout(4500)
       });
       if (verified.status === 401 || verified.status === 403) {
-        return {status: 401, error: 'Deine Anmeldung ist abgelaufen.'};
+        return {status: 401, error: 'Your login expired.'};
       }
       if (!verified.ok) throw new Error('Auth unavailable');
       identity = await verified.json();
     } catch {
-      return {status: 503, error: 'Das Konto konnte gerade nicht geprüft werden.'};
+      return {status: 503, error: 'Could not verify the account.'};
     }
-    if (typeof identity.id !== 'string' || !identity.id) return {status: 401, error: 'Ungültiges Konto.'};
+    if (typeof identity.id !== 'string' || !identity.id) return {status: 401, error: 'Invalid account.'};
 
     return identity;
   }
@@ -303,7 +303,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
 
     if (data.action !== 'quick-search' && data.action !== 'quick-guest') {
       const search = searches.get(data.ticket);
-      if (!search) return [404, {error: 'Die Suche ist abgelaufen. Starte sie bitte erneut.'}];
+      if (!search) return [404, {error: 'The search expired. Start a new search.'}];
       if (data.action === 'quick-cancel') {
         searches.delete(data.ticket);
         if (search.room) {
@@ -320,7 +320,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const identity = casual ? {id: randomUUID()} : await verifiedIdentity(req);
     if (identity.error) return [identity.status, {error: identity.error}];
 
-    const profile = casual ? {name: 'Gast', elo: null} : await publicProfile(identity);
+    const profile = casual ? {name: 'Guest', elo: null} : await publicProfile(identity);
     const received = Date.now();
     const existing = [...searches.values()].find(search => search.account === identity.id &&
       (search.room ? !search.room.ended && !complete(search.room) : search.expiry >= received));
@@ -330,13 +330,13 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     }
     const opponent = [...searches.values()].find(search => !search.room && search.casual === casual && search.account !== identity.id &&
       search.expiry >= received);
-    if (!opponent && searches.size >= 600) return [503, {error: 'Die Warteschlange ist gerade voll.'}];
+    if (!opponent && searches.size >= 600) return [503, {error: 'The matchmaking queue is full.'}];
     const search = {ticket: randomBytes(24).toString('hex'), casual, account: identity.id,
       name: profile.name, profile,
       expiry: received + 20_000};
     if (opponent) {
       const room = openRoom('extra', {hints: true, enemy: 'random', target: 1});
-      if (!room) return [503, {error: 'Gerade sind alle Räume belegt.'}];
+      if (!room) return [503, {error: 'All rooms are currently occupied.'}];
       room.quick = {rated: !casual, ready: new Set(), deadline: received + 20_000, rematch: new Set()};
       room.accounts = [{id: opponent.account, name: opponent.name}, {id: search.account, name: search.name}];
       const guest = freshPlayer(randomBytes(24).toString('hex'), 1, room.course);
@@ -360,7 +360,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   }
 
   async function handleDaily(data, req) {
-    if (!ratingsEnabled) return [503, {error: 'Die Tagesrangliste ist noch nicht eingerichtet.'}];
+    if (!ratingsEnabled) return [503, {error: 'The daily leaderboard is not configured yet.'}];
     if (data.action === 'daily-start') {
       const identity = await verifiedIdentity(req);
       if (identity.error) return [identity.status, {error: identity.error}];
@@ -368,19 +368,20 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       for (const [ticket, run] of dailyRuns) {
         if (run.expires < now || run.account === identity.id) dailyRuns.delete(ticket);
       }
-      if (dailyRuns.size >= 1000) return [503, {error: 'Gerade laufen zu viele Tagesrennen.'}];
+      if (dailyRuns.size >= 1000) return [503, {error: 'Too many daily races are running.'}];
       const day = dailyChallenge(new Date(now));
       const ticket = randomBytes(24).toString('hex');
       dailyRuns.set(ticket, {account: identity.id, name: identity.user_metadata?.display_name || '',
-        day, start: now, expires: now + 30 * 60_000});
-      return [200, {ticket, day}];
+        day, start: now + 3000, expires: now + 30 * 60_000});
+      return [200, {ticket, day, now, start: now + 3000}];
     }
 
     const run = dailyRuns.get(data.ticket);
-    if (!run || run.expires < Date.now()) return [404, {error: 'Dieser Lauf ist abgelaufen.'}];
+    if (!run || run.expires < Date.now()) return [404, {error: 'This run expired.'}];
+    if (Date.now() < run.start) return [409, {error: 'The daily race has not started yet.'}];
     if (run.timeMs === undefined) {
       if (!Array.isArray(data.moves) || !data.moves.length || data.moves.length > 512) {
-        return [400, {error: 'Der Lauf enthält ungültige Züge.'}];
+        return [400, {error: 'The run contains invalid moves.'}];
       }
       const course = makeCourse(run.day.seed, 'large', true);
       const available = new Set(course.platforms);
@@ -388,16 +389,16 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       let cell = course.start;
       for (const [index, next] of data.moves.entries()) {
         if (!available.has(next) || !neighbors(cell, course).includes(next)) {
-          return [400, {error: 'Der Lauf enthält einen ungültigen Sprung.'}];
+          return [400, {error: 'The run contains an invalid jump.'}];
         }
         if (course.fragile.has(cell)) available.delete(cell);
         cell = next;
         pawns.delete(cell);
         if (cell === course.goal && pawns.size === 0 && index < data.moves.length - 1) {
-          return [400, {error: 'Das Ziel wurde bereits erreicht.'}];
+          return [400, {error: 'The finish was already reached.'}];
         }
       }
-      if (cell !== course.goal || pawns.size) return [400, {error: 'Der Lauf ist nicht abgeschlossen.'}];
+      if (cell !== course.goal || pawns.size) return [400, {error: 'The run is incomplete.'}];
       run.timeMs = Math.max(1, Date.now() - run.start);
     }
     try {
@@ -407,7 +408,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       });
       return [200, {timeMs: run.timeMs, best}];
     } catch {
-      return [503, {error: 'Die Tageszeit konnte gerade nicht gespeichert werden.'}];
+      return [503, {error: 'Could not save your daily time.'}];
     }
   }
 
@@ -416,13 +417,13 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     if (action === 'daily-start' || action === 'daily-finish') return handleDaily(data, req);
     if (['quick-search', 'quick-guest', 'quick-state', 'quick-cancel'].includes(action)) return handleSearch(data, req);
     if (action === 'create') {
-      if (!Object.hasOwn(sizes, data.size)) return [400, {error: 'Ungültige Parkourgröße.'}];
+      if (!Object.hasOwn(sizes, data.size)) return [400, {error: 'Invalid course size.'}];
       const {profile, account} = await roomMember(req);
       const options = settings(data);
       const error = options.ranked && rankedError([account]);
       if (error) return error;
       const room = openRoom(data.size, options);
-      if (!room) return [503, {error: 'Gerade sind alle Räume belegt.'}];
+      if (!room) return [503, {error: 'All rooms are currently occupied.'}];
       const host = room.players[0];
       room.profiles[0] = profile;
       room.accounts[0] = account;
@@ -435,11 +436,11 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     }
 
     const room = rooms.get(code);
-    if (!room) return [404, {error: 'Dieser Raum wurde nicht gefunden.'}];
+    if (!room) return [404, {error: 'Room not found.'}];
     room.lastActive = Date.now();
     if (action === 'join') {
       const {profile, account} = await roomMember(req);
-      if (room.ended || room.players.length !== 1) return [409, {error: 'Dieser Raum ist bereits belegt oder geschlossen.'}];
+      if (room.ended || room.players.length !== 1) return [409, {error: 'This room is full or closed.'}];
       const error = room.ranked && rankedError([room.accounts[0], account]);
       if (error) return error;
       const guest = freshPlayer(randomBytes(24).toString('hex'), 1, room.course);
@@ -451,7 +452,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     }
 
     const player = room.players.find(candidate => candidate.token === token);
-    if (!player) return [403, {error: 'Du gehörst nicht zu diesem Raum.'}];
+    if (!player) return [403, {error: 'You are not in this room.'}];
     const now = Date.now();
     advancePatrol(room, now);
     advanceHandicap(room, now);
@@ -486,7 +487,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       const accounts = room.accounts.map(account => account.id);
       if ([...rooms.values()].some(other => other !== room && other.quick && !other.ended && !complete(other) &&
         other.accounts.some(account => accounts.includes(account.id)))) {
-        return [409, {error: 'Ein Spieler ist bereits in einem anderen Rennen.'}];
+        return [409, {error: 'A player is already in another race.'}];
       }
       room.quick.rematch.add(player.id);
       room.revision++;
@@ -538,7 +539,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     }
     if (canConfigure && action === 'start' && !room.setup && !seriesOver(room) && room.players.length === 2) {
       const counts = handicapCounts(room);
-      if (!counts) return [409, {error: 'Für das Elo-Handicap müssen beide Spieler mit verfügbarem Elo eingeloggt sein.'}];
+      if (!counts) return [409, {error: 'Elo handicap requires both players to log in and have an available rating.'}];
       if (room.start !== null && data.newMap === true) {
         Object.assign(room, freshTrack(room.size, room.enemy, boardId(room.course), room.handicap !== 'off'));
       }
@@ -600,23 +601,23 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       return respond(res, 200, {elo});
     }
     if (path === '/api/daily-leaderboard' && req.method === 'GET') {
-      if (!ratingsEnabled) return respond(res, 503, {error: 'Die Tagesrangliste ist noch nicht eingerichtet.'});
+      if (!ratingsEnabled) return respond(res, 503, {error: 'The daily leaderboard is not configured yet.'});
       const day = dailyChallenge();
       try {
         const players = await ratingsRequest('sprungwerk_daily_times?select=display_name,time_ms&day=eq.' +
           day.id + '&order=time_ms.asc,display_name.asc&limit=100');
         return respond(res, 200, {day, players});
       } catch {
-        return respond(res, 503, {error: 'Die Tagesrangliste ist gerade nicht verfügbar.'});
+        return respond(res, 503, {error: 'The daily leaderboard is currently unavailable.'});
       }
     }
     if (path === '/api/leaderboard' && req.method === 'GET') {
-      if (!ratingsEnabled) return respond(res, 503, {error: 'Die Rangliste ist noch nicht eingerichtet.'});
+      if (!ratingsEnabled) return respond(res, 503, {error: 'The leaderboard is not configured yet.'});
       try {
         const players = await ratingsRequest('sprungwerk_ratings?select=display_name,rating,games&order=rating.desc,display_name.asc&limit=100');
         return respond(res, 200, {players});
       } catch {
-        return respond(res, 503, {error: 'Die Rangliste ist gerade nicht verfügbar.'});
+        return respond(res, 503, {error: 'The leaderboard is currently unavailable.'});
       }
     }
     if (path === '/api/auth-config' && req.method === 'GET') {
@@ -630,23 +631,23 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       let length = 0;
       for await (const chunk of req) {
         length += chunk.length;
-        if (length > 4096) return respond(res, 413, {error: 'Anfrage zu groß.'});
+        if (length > 4096) return respond(res, 413, {error: 'Request too large.'});
         chunks.push(chunk);
       }
       let data;
       try { data = JSON.parse(Buffer.concat(chunks).toString()); } catch {
-        return respond(res, 400, {error: 'Ungültige Anfrage.'});
+        return respond(res, 400, {error: 'Invalid request.'});
       }
-      if (!data || typeof data !== 'object') return respond(res, 400, {error: 'Ungültige Anfrage.'});
+      if (!data || typeof data !== 'object') return respond(res, 400, {error: 'Invalid request.'});
       return respond(res, ...await handle(data, req));
     }
-    if (req.method !== 'GET' && req.method !== 'HEAD') return respond(res, 405, {error: 'Methode nicht verfügbar.'});
+    if (req.method !== 'GET' && req.method !== 'HEAD') return respond(res, 405, {error: 'Method unavailable.'});
     const name = path === '/' ? 'index.html' : path.slice(1);
     const download = downloads && /^downloads\/Sprungwerk-(Setup\.exe|Quellcode\.zip|Windows\.zip|Update\.zip|Web\.zip)$/.test(name);
-    if (!download && !Object.hasOwn(types, name)) return respond(res, 404, {error: 'Datei nicht gefunden.'});
+    if (!download && !Object.hasOwn(types, name)) return respond(res, 404, {error: 'File not found.'});
     const file = download ? join(downloads, name.slice('downloads/'.length)) : join(__dirname, 'app', name);
     const info = await stat(file).catch(() => null);
-    if (!info?.isFile()) return respond(res, 404, {error: 'Datei nicht gefunden.'});
+    if (!info?.isFile()) return respond(res, 404, {error: 'File not found.'});
     const range = download && req.headers.range;
     let start = 0;
     let end = info.size - 1;
@@ -677,7 +678,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
 
   return http.createServer((req, res) => {
     route(req, res).catch(() => {
-      if (!res.headersSent) respond(res, 500, {error: 'Der Spielserver konnte die Anfrage nicht verarbeiten.'});
+      if (!res.headersSent) respond(res, 500, {error: 'The game server could not process the request.'});
       else res.destroy();
     });
   });

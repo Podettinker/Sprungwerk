@@ -6,7 +6,7 @@ const sizes = {
   large: {width: 13, height: 9, count: 46, walks: 24, minSteps: 7, maxSteps: 14, pawnCount: 3, fragileCount: 3, limits: [5, 8, 12]},
   extra: {width: 17, height: 11, count: 70, walks: 36, minSteps: 9, maxSteps: 18, pawnCount: 5, fragileCount: 5, limits: [7, 11, 16]}
 };
-const names = ['Moosgrat', 'Windkante', 'Grüne Schlucht', 'Farninseln', 'Nebelhöhe', 'Steinbogen'];
+const names = ['Moss Ridge', 'Windy Edge', 'Green Gorge', 'Fern Islands', 'Misty Heights', 'Stone Arch'];
 const offsets = [[1,2], [2,1], [2,-1], [1,-2], [-1,-2], [-2,-1], [-2,1], [-1,2]];
 
 function neighbors(cell, {width, height} = sizes.medium) {
@@ -163,14 +163,14 @@ function enemyPatrol(course, enemy) {
   return path?.length >= 2 ? [...path, ...path.slice(1, -1).reverse()] : [];
 }
 
-const berlinDate = new Intl.DateTimeFormat('de-DE', {
+const berlinDate = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit'
 });
 
 function dailyChallenge(date = new Date()) {
   const parts = Object.fromEntries(berlinDate.formatToParts(date).map(({type, value}) => [type, value]));
   const {year, month, day} = parts;
-  return {id: year + '-' + month + '-' + day, label: day + '.' + month + '.' + year,
+  return {id: year + '-' + month + '-' + day, label: berlinDate.format(date),
     seed: Number(year + month + day)};
 }
 
@@ -178,7 +178,6 @@ if (typeof module !== 'undefined') module.exports = {makeCourse, neighbors, dist
 
 if (typeof document !== 'undefined') {
   const get = id => document.getElementById(id);
-  const numberOf = level => String(level).padStart(2, '0');
   const read = key => {
     try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
   };
@@ -213,7 +212,12 @@ if (typeof document !== 'undefined') {
   const hintsToggle = get('hints-toggle');
   const medalTimes = (limits, hints) => limits.map((seconds, index) => seconds + (hints ? 0 : index + 2));
   levels.medium ??= savedLevel;
-  const currentLevel = () => Number.isSafeInteger(levels[sizeName]) && levels[sizeName] > 0 ? levels[sizeName] : 1;
+  const soloCourseCount = 24;
+  const countdownMs = 3000;
+  const wrapLevel = number => (number - 1) % soloCourseCount + 1;
+  const currentLevel = () => Number.isSafeInteger(levels[sizeName]) && levels[sizeName] > 0 ? wrapLevel(levels[sizeName]) : 1;
+  const runResult = get('run-result');
+  const dailyResult = get('run-result-daily');
   let level = currentLevel();
   let daily = null;
   let dailyRun = null;
@@ -250,13 +254,13 @@ if (typeof document !== 'undefined') {
       pad(Math.floor(centiseconds / 100) % 60) + '.' + pad(centiseconds % 100);
   }
 
-  const soloHintsEnabled = () => dailyRun ? true : showHints;
+  const soloHintsEnabled = () => daily ? true : showHints;
 
   function medalLimits() {
     const [gold, silver, bronze] = medalTimes(course.limits, soloHintsEnabled());
     return [
       {name: 'Gold', color: '#ffd180', seconds: gold},
-      {name: 'Silber', color: '#d2ded9', seconds: silver},
+      {name: 'Silver', color: '#d2ded9', seconds: silver},
       {name: 'Bronze', color: '#e5a678', seconds: bronze}
     ];
   }
@@ -335,7 +339,7 @@ if (typeof document !== 'undefined') {
         collision = true;
         position = course.start;
         recording.push({cell: position, at: now - started});
-        get('status').textContent = 'Rote Figur hat dich erwischt. Zurück am Start!';
+        get('status').textContent = 'A red piece caught you. Back to the start!';
       }
     }
     soloPatrolTick = step;
@@ -357,10 +361,10 @@ if (typeof document !== 'undefined') {
   async function saveDaily(run, route, generation) {
     try {
       const result = await dailyRequest('daily-finish', {ticket: run.ticket, moves: route});
-      if (generation === runGeneration) get('status').textContent += ' · Gewertet ' + format(result.timeMs) +
-        ' · Tagesbestzeit ' + format(result.best);
+      if (generation === runGeneration) dailyResult.textContent = 'Ranked time ' + format(result.timeMs) +
+        ' · Daily best ' + format(result.best);
     } catch (error) {
-      if (generation === runGeneration) get('status').textContent += ' · ' + error.message;
+      if (generation === runGeneration) dailyResult.textContent = error.message;
     }
   }
 
@@ -395,25 +399,25 @@ if (typeof document !== 'undefined') {
       render(false);
     }
     const result = race.winner === null ? ''
-      : race.winner === race.player.id ? 'Du hast gewonnen!' : 'Dein Mitspieler hat gewonnen.';
+      : race.winner === race.player.id ? 'You won!' : 'Your opponent won.';
     let text = '';
-    if (race.setup) text += race.host ? 'Raumeinstellungen bearbeiten.' : 'Der Host bearbeitet das Raum-Setup.';
-    else if (!race.opponent) text += 'Warte auf den zweiten Spieler.';
-    else if (race.quick && race.start === null) text += 'Gegner gefunden. Der Start wird vorbereitet …';
-    else if (race.start === null) text += race.host ? 'Beide Spieler sind bereit.' : 'Warte auf den Start durch den Host.';
+    if (race.setup) text += race.host ? 'Editing room settings.' : 'The host is editing room settings.';
+    else if (!race.opponent) text += 'Waiting for the other player.';
+    else if (race.quick && race.start === null) text += 'Opponent found. Getting ready…';
+    else if (race.start === null) text += race.host ? 'Both players are ready.' : 'Waiting for the host to start.';
     else if (!ready) text += 'Start in ' + Math.max(1, Math.ceil((race.start - clock) / 1000)) + ' …';
     else if (result) {
-      text += race.player.gaveUp ? 'Du hast aufgegeben.' : result;
-      if (race.player.finishedAt !== null) text += ' · Deine Zeit ' + format(race.player.finishedAt - race.start);
-      if (race.opponent.finishedAt !== null) text += ' · Gegnerzeit ' + format(race.opponent.finishedAt - race.start);
-      if (race.opponent.gaveUp) text += ' · Gegner hat aufgegeben.';
+      text += race.player.gaveUp ? 'You forfeited.' : result;
+      if (race.player.finishedAt !== null) text += ' · Your time ' + format(race.player.finishedAt - race.start);
+      if (race.opponent.finishedAt !== null) text += ' · Opponent time ' + format(race.opponent.finishedAt - race.start);
+      if (race.opponent.gaveUp) text += ' · Your opponent forfeited.';
       if (race.seriesOver && race.complete) text += race.scores[race.player.id] >= race.target
-        ? ' Serie gewonnen!' : ' Serie verloren.';
-      if (!race.complete && race.player.finishedAt === null && !race.player.gaveUp) text += ' Du kannst weiterlaufen.';
+        ? ' You won the series!' : ' You lost the series.';
+      if (!race.complete && race.player.finishedAt === null && !race.player.gaveUp) text += ' You can still finish.';
     }
-    else text += 'Live · Gegner ' + (course.pawns.size - race.opponent.pawns) + '/' + course.pawns.size + ' Bauern';
-    if (ready && hitAtMove === race.player.moves && !race.player.gaveUp && !race.ended) text += ' · Rote Figur hat dich erwischt!';
-    if (race.ended) text = 'Der Raum wurde verlassen. Öffne Versus erneut für ein neues Rennen.';
+    else text += 'Live · Opponent ' + (course.pawns.size - race.opponent.pawns) + '/' + course.pawns.size + ' pawns';
+    if (ready && hitAtMove === race.player.moves && !race.player.gaveUp && !race.ended) text += ' · A red piece caught you!';
+    if (race.ended) text = 'The room was closed. Open Versus to start another race.';
     const message = get('versus-message');
     message.classList.toggle('counting-down', race.start !== null && !ready && !race.setup && !race.ended);
     if (!message.dataset.offline && message.textContent !== text) message.textContent = text;
@@ -429,28 +433,29 @@ if (typeof document !== 'undefined') {
 
   function render(focusCell) {
     const hints = versus ? race.hints : soloHintsEnabled();
-    get('course').textContent = versus ? 'Live-Rennen' : daily ? 'Tagesrennen' : names[(level - 1) % names.length];
-    get('level').textContent = versus ? '' : daily ? daily.label : 'Parkour ' + numberOf(level);
+    get('course').textContent = versus ? 'Live race' : daily ? 'Daily race' : names[(level - 1) % names.length];
+    get('level').textContent = versus ? '' : daily ? daily.label : 'Course ' + level + ' / ' + soloCourseCount;
     get('size').disabled = versus || Boolean(daily);
+    get('size').hidden = Boolean(daily);
     get('new').hidden = versus || Boolean(daily);
     hintsToggle.disabled = Boolean(dailyRun) && !versus;
     hintsToggle.setAttribute('aria-pressed', String(hints));
-    get('hints-state').textContent = hints ? 'An' : 'Aus';
+    get('hints-state').textContent = hints ? 'On' : 'Off';
     get('hint-key').hidden = !hints;
     get('opponent-key').hidden = !versus;
     get('restart').hidden = versus;
     get('medal-panel').hidden = versus;
     get('ghost-panel').hidden = versus;
-    get('moves').textContent = moves + (moves === 1 ? ' Zug' : ' Züge');
-    get('pawns').textContent = (course.pawns.size - remainingPawns.size) + '/' + course.pawns.size + ' Bauern';
+    get('moves').textContent = moves + (moves === 1 ? ' jump' : ' jumps');
+    get('pawns').textContent = (course.pawns.size - remainingPawns.size) + '/' + course.pawns.size + ' pawns';
     const best = records[recordId()];
     get('best').hidden = versus;
-    get('best').textContent = best == null ? 'Bestzeit –' : 'Bestzeit ' + format(best);
+    get('best').textContent = best == null ? 'Personal best —' : 'Personal best ' + format(best);
     const awards = Object.entries(records).filter(([id, ms]) => {
       const size = id.split(':')[0];
       return ms <= medalTimes(sizes[size].limits, id.endsWith(':guided'))[2] * 1000;
     }).length;
-    get('records').textContent = awards + (awards === 1 ? ' Medaille' : ' Medaillen');
+    get('records').textContent = awards + (awards === 1 ? ' medal' : ' medals');
     updateTime();
 
     get('medals').replaceChildren(...medalLimits().map(({name, color, seconds}) => {
@@ -465,8 +470,8 @@ if (typeof document !== 'undefined') {
     }));
 
     get('ghost-description').textContent = ghostRun
-      ? 'Referenzzeit ' + format(ghostRun.at(-1).at)
-      : 'Schließe einen Lauf ab, um deinen Geist freizuschalten.';
+      ? 'Ghost time ' + format(ghostRun.at(-1).at)
+      : 'Finish a run to unlock your ghost.';
 
     const lockedBoard = finished || (versus ? !raceReady : countdown);
     const legal = lockedBoard ? [] : neighbors(position, course);
@@ -493,9 +498,9 @@ if (typeof document !== 'undefined') {
       tile.style.gridRow = y + 1;
       tile.disabled = lockedBoard || (hints && !possible);
       tile.setAttribute('aria-label', [
-        'Feld ' + String.fromCharCode(65 + x) + (y + 1),
-        isStart && 'Start', goal && (locked ? 'Ziel, Bauern fehlen' : 'Ziel'), pawn && 'Bauer', fragile && 'Brüchig, nur einmal betretbar',
-        current && 'Springer', marked && 'Möglicher Zug'
+        'Square ' + String.fromCharCode(65 + x) + (y + 1),
+        isStart && 'Start', goal && (locked ? 'Finish, pawns remaining' : 'Finish'), pawn && 'Pawn', fragile && 'Single-use tile',
+        current && 'Knight', marked && 'Legal move'
       ].filter(Boolean).join(', '));
       if (current) {
         const piece = document.createElement('span');
@@ -533,9 +538,9 @@ if (typeof document !== 'undefined') {
     recording.push({cell: position, at: elapsed});
     moves++;
     remainingPawns.delete(position);
-    get('status').textContent = hit ? 'Rote Figur hat dich erwischt. Zurück am Start!' : '';
+    get('status').textContent = hit ? 'A red piece caught you. Back to the start!' : '';
     if (position === course.goal && remainingPawns.size > 0) {
-      get('status').textContent = 'Fange zuerst alle Bauern.';
+      get('status').textContent = 'Capture all the pawns first.';
     }
     if (position === course.goal && remainingPawns.size === 0) {
       cancelAnimationFrame(frame);
@@ -549,28 +554,36 @@ if (typeof document !== 'undefined') {
       let comparison = '';
       if (reference !== undefined && ghostToggle.checked) {
         const difference = Math.round((elapsed - reference) / 10) / 100;
-        comparison = difference === 0 ? ' · Gleichauf mit dem Geist'
+        comparison = difference === 0 ? ' · Tied with your ghost'
           : ' · ' + Math.abs(difference).toFixed(2).replace('.', ',') + ' s ' +
-            (difference < 0 ? 'vor' : 'hinter') + ' dem Geist';
+            (difference < 0 ? 'ahead of' : 'behind') + ' your ghost';
       }
       if (reference === undefined || elapsed < reference) {
         ghosts[recordId()] = recording;
         write(ghostsKey, ghosts);
       }
-      get('status').textContent = 'Ziel erreicht in ' + format(elapsed) +
-        (medal ? ' · ' + medal : ' · Zeitlimit für Bronze überschritten') + comparison;
+      get('status').textContent = 'Finished in ' + format(elapsed) +
+        (medal ? ' · ' + medal : ' · Outside the bronze time') + comparison;
+      get('run-result-title').textContent = daily ? 'Daily race complete!' : 'Course complete!';
+      get('run-result-stats').textContent = format(elapsed) + ' · ' + moves + (moves === 1 ? ' jump' : ' jumps') + (medal ? ' · ' + medal : ' · No medal');
+      get('run-next').hidden = Boolean(daily);
+      dailyResult.hidden = !dailyRun;
+      dailyResult.textContent = dailyRun ? 'Saving your time…' : '';
+      if (!runResult.open) runResult.show();
       if (dailyRun) void saveDaily(dailyRun, recording.slice(1).map(move => move.cell), runGeneration);
     }
-    render(fromKeyboard);
+    render(fromKeyboard && !finished);
   }
 
-  function reset(startClock = true, delay = 0, officialRun = null) {
+  function reset(startClock = true, delay = countdownMs, officialRun = null) {
     cancelAnimationFrame(frame);
     runGeneration++;
+    if (runResult.open) runResult.close();
+    document.body.classList.toggle('solo-live', startClock);
     dailyRun = officialRun;
-    countdown = delay > 0;
+    countdown = startClock && delay > 0;
     get('solo-countdown').hidden = !countdown;
-    get('solo-countdown').textContent = countdown ? 'Start in 3 …' : '';
+    get('solo-countdown').textContent = countdown ? 'Start in ' + Math.ceil(delay / 1000) + ' …' : '';
     course = daily ? makeCourse(daily.seed, 'large', true) : makeCourse(level, sizeName, true);
     soloEnemy = null;
     soloPatrol = [];
@@ -618,42 +631,61 @@ if (typeof document !== 'undefined') {
     level = currentLevel();
     reset();
   });
-  get('restart').addEventListener('click', () => reset(true, 3000));
-  get('daily-ranked').addEventListener('click', async event => {
-    const button = event.currentTarget;
+  const restartRun = () => daily ? startDaily() : reset();
+  get('restart').addEventListener('click', restartRun);
+  get('run-retry').addEventListener('click', restartRun);
+  get('run-next').addEventListener('click', () => get('new').click());
+  const dailyStart = get('daily-ranked');
+  dailyStart.addEventListener('click', startDaily);
+  async function startDaily() {
+    if (dailyStart.disabled) return;
+    const message = get('daily-status');
     const generation = runGeneration;
-    button.disabled = true;
+    dailyStart.disabled = true;
+    get('restart').disabled = true;
+    get('run-retry').disabled = true;
+    message.hidden = true;
     try {
+      await window.sprungwerkAccountReady;
       const token = await window.sprungwerkAccount?.accessToken();
       if (!token) {
-        get('status').textContent = 'Melde dich für einen Ranglisteneintrag an.';
-        window.sprungwerkAccount?.open();
-        return;
+        if (generation === runGeneration) window.sprungwerkAccount?.open();
+        throw new Error('Log in to start the daily race.');
       }
+      const sent = performance.now();
       const data = await dailyRequest('daily-start', {}, token);
+      const delay = Math.max(0, data.start - data.now - (performance.now() - sent) / 2);
       if (generation !== runGeneration || !daily || versus) return;
       daily = data.day;
       get('daily-date').textContent = daily.label;
       get('game-layout').hidden = false;
-      reset(true, 0, data);
+      get('daily-setup').hidden = true;
+      reset(true, delay, data);
+      window.scrollTo(0, 0);
     } catch (error) {
-      if (generation === runGeneration) get('status').textContent = error.message;
+      if (generation === runGeneration) {
+        const target = runResult.open ? dailyResult : get('daily-setup').hidden ? get('status') : message;
+        target.hidden = false;
+        target.textContent = error.message;
+      }
     } finally {
-      button.disabled = false;
+      dailyStart.disabled = false;
+      get('restart').disabled = false;
+      get('run-retry').disabled = false;
     }
-  });
+  }
   get('daily-board-open').addEventListener('click', async () => {
     const dialog = get('daily-board-dialog');
     const status = get('daily-board-status');
     const list = get('daily-board-players');
     list.replaceChildren();
-    status.textContent = 'Tagesrangliste wird geladen …';
+    status.textContent = 'Loading daily leaderboard…';
     if (!dialog.open) dialog.showModal();
     try {
       const response = await fetch('/api/daily-leaderboard', {signal: AbortSignal.timeout(6000)});
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
-      status.textContent = data.players.length ? data.day.label : 'Noch keine gewerteten Zeiten für ' + data.day.label + '.';
+      status.textContent = data.players.length ? data.day.label : 'No ranked times yet for ' + data.day.label + '.';
       for (const player of data.players) {
         const row = document.createElement('li');
         const time = document.createElement('time');
@@ -666,7 +698,7 @@ if (typeof document !== 'undefined') {
     }
   });
   get('new').addEventListener('click', () => {
-    level = level === Number.MAX_SAFE_INTEGER ? 1 : level + 1;
+    level = wrapLevel(level + 1);
     levels[sizeName] = level;
     write('sprungwerk.levels', levels);
     reset();
@@ -703,6 +735,7 @@ if (typeof document !== 'undefined') {
     selectNavigation(mode);
     daily = mode === 'daily' ? dailyChallenge() : null;
     get('daily-date').textContent = daily ? daily.label : '';
+    get('daily-status').hidden = true;
     soloSize.value = sizeName;
     soloHints.checked = showHints;
     sizePicker.value = daily ? 'large' : sizeName;
@@ -721,7 +754,7 @@ if (typeof document !== 'undefined') {
     showSetup('solo');
   });
   get('solo-nav').addEventListener('click', () => {if (currentMode !== 'solo' || get('solo-setup').hidden) showSetup('solo');});
-  get('daily-toggle').addEventListener('click', () => {if (currentMode !== 'daily') showSetup('daily');});
+  get('daily-toggle').addEventListener('click', () => {if (currentMode !== 'daily' || get('daily-setup').hidden) showSetup('daily');});
   get('solo-start-form').addEventListener('submit', event => {
     event.preventDefault();
     sizeName = soloSize.value;
@@ -733,17 +766,14 @@ if (typeof document !== 'undefined') {
     get('solo-setup').hidden = true;
     get('game-layout').hidden = false;
     reset();
-  });
-  get('daily-practice').addEventListener('click', () => {
-    daily = dailyChallenge();
-    get('daily-date').textContent = daily.label;
-    get('game-layout').hidden = false;
-    reset();
+    window.scrollTo(0, 0);
   });
 
   reset(false);
   versusController = installVersus({
     enter() {
+      if (runResult.open) runResult.close();
+      document.body.classList.remove('solo-live');
       versus = true;
       selectNavigation('versus');
       daily = null;
@@ -804,15 +834,15 @@ if (typeof document !== 'undefined') {
       const opponent = get('versus-opponent');
       opponent.hidden = !data.opponent;
       if (data.opponent) {
-        const name = data.opponent.name || 'Gast';
-        const label = 'Gegen ' + name + (Number.isInteger(data.opponent.elo) ? ' · ' + data.opponent.elo + ' Elo' : '');
+        const name = data.opponent.name || 'Guest';
+        const label = 'Against ' + name + (Number.isInteger(data.opponent.elo) ? ' · ' + data.opponent.elo + ' Elo' : '');
         if (opponent.textContent !== label) opponent.textContent = label;
       }
       const score = get('versus-score');
       score.hidden = false;
-      const handicap = data.handicaps?.some(Boolean) ? ' · Zusatzfiguren ' + data.handicaps[data.player.id] + ':' + data.handicaps[1 - data.player.id] : '';
-      const scoreText = 'Du ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] +
-        ' Gegner · First to ' + data.target + (Number.isInteger(data.player.elo) ? ' · Du: ' + data.player.elo + ' Elo' : '') + handicap;
+      const handicap = data.handicaps?.some(Boolean) ? ' · Extra pieces ' + data.handicaps[data.player.id] + ':' + data.handicaps[1 - data.player.id] : '';
+      const scoreText = 'You ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] +
+        ' Gegner · First to ' + data.target + (Number.isInteger(data.player.elo) ? ' · You: ' + data.player.elo + ' Elo' : '') + handicap;
       if (score.textContent !== scoreText) score.textContent = scoreText;
       placeEnemy(data.setup || data.ended ? null : data.enemyCell, data.piece);
       placeExtraFigures(data.setup || data.ended ? [] : data.extraFigures || []);

@@ -161,23 +161,26 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 @media (prefers-reduced-motion: reduce) { .enemy-marker { transition: none; } }
 
 
-#versus-result {
+:is(#versus-result, #run-result) {
   position: fixed; inset: auto max(12px, 3vw) max(12px, env(safe-area-inset-bottom)) auto;
   margin: 0; z-index: 8; width: min(390px, calc(100vw - 24px));
   border: 1px solid #75946a; border-radius: 14px; padding: 16px;
   background: #1b2b20; color: var(--ink); box-shadow: 0 12px 40px #0009;
 }
-#versus-result h2 { font-size: 1.25rem; margin: 0; }
-#versus-result p { margin: 6px 0 12px; }
-#versus-result form { margin: 0; }
-#versus-result [hidden] { display: none; }
-#versus-result.winner h2 { color: var(--lime); }
+:is(#versus-result, #run-result) h2 { font-size: 1.25rem; margin: 0; }
+:is(#versus-result, #run-result) p { margin: 6px 0 12px; }
+:is(#versus-result, #run-result) form { margin: 0; }
+:is(#versus-result, #run-result) [hidden] { display: none; }
+:is(#versus-result, #run-result).winner h2 { color: var(--lime); }
 @media (prefers-reduced-motion: no-preference) {
-  #versus-result[open] { animation: result-in 240ms ease-out both; }
+  :is(#versus-result, #run-result)[open] { animation: result-in 240ms ease-out both; }
   .piece-arrival { animation: piece-arrival 145ms ease-out; }
   .opponent-marker { transition: top 95ms ease-out, left 95ms ease-out; }
 }
-@keyframes result-in { from { opacity: 0; transform: translateY(10px) scale(.96); } }
+@keyframes result-in {
+  from { opacity: 0; transform: translateY(16px) scale(.94); }
+  72% { transform: translateY(-2px) scale(1.015); }
+}
 @keyframes piece-arrival { from { transform: translateY(-18%) scale(.91); } }
 
 #versus-toggle[hidden], .invited .intro, .invited footer, .invited .top .records { display: none; }
@@ -262,3 +265,26 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #versus-action-error { color: #ffbaba; margin: 4px 0 8px; }
 .extra-enemies { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 .extra-enemy { border-color: #ffae91; background: #882e31; }
+
+.solo-live .intro { display: none; }
+.solo-live main { padding-top: 8px; }
+.solo-live .arena-head, .solo-live .legend { padding: 6px 10px; }
+.solo-live .board { width: min(96%, calc(max(245px, 100dvh - 220px) * var(--columns) / var(--rows)), 600px); }
+#daily-status, #run-result-daily { color: var(--lime); }
+.course-controls:has(#size[hidden]) label { display: none; }
+@media (max-width: 760px) {
+  .solo-live .layout { gap: 6px; }
+  .solo-live aside { display: contents; }
+  .solo-live .clock { order: -1; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 5px 9px; }
+  .solo-live .clock h2 { display: none; }
+  .solo-live #time { font-size: 1.5rem; }
+  .solo-live .clock .stats { order: 2; flex-basis: 100%; justify-content: flex-start; margin: 0; }
+  .solo-live .clock button { width: auto; margin-inline-start: auto; }
+  .solo-live .clock #solo-countdown { margin: 0; font-size: .85rem; }
+  .solo-live .arena-head h2, .solo-live .course-controls label { display: none; }
+  .solo-live .course-controls { gap: 5px; }
+  .solo-live .course-controls .secondary, .solo-live .clock .secondary { padding: 5px 8px; }
+
+  .solo-live .top .records { display: none; }
+  .solo-live .board { width: min(96%, calc(max(210px, 100dvh - 285px) * var(--columns) / var(--rows))); }
+}

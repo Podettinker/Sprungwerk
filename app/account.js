@@ -45,7 +45,7 @@ window.sprungwerkAccountReady = (async function installAccount() {
     registration.hidden = Boolean(user) || !registering;
     loginChoice.setAttribute('aria-pressed', String(!registering));
     registerChoice.setAttribute('aria-pressed', String(registering));
-    get('account-title').textContent = user ? 'Dein Konto' : registering ? 'Konto erstellen' : 'Einloggen';
+    get('account-title').textContent = user ? 'Your account' : registering ? 'Create account' : 'Log in';
   }
 
   let eloRequest = 0;
@@ -93,10 +93,10 @@ window.sprungwerkAccountReady = (async function installAccount() {
       get('account-identity').textContent = user.email || '';
       if (document.activeElement !== name) name.value = displayName;
     }
-    for (const trigger of triggers) trigger.textContent = user ? (displayName || 'Mein Konto') : 'Einloggen';
+    for (const trigger of triggers) trigger.textContent = user ? (displayName || 'My account') : 'Log in';
     if (invited) {
-      get('invite-identity').textContent = user ? 'Angemeldet als ' + (displayName || 'Spieler') : 'Du kannst dich vor dem Beitritt einloggen.';
-      get('invite-account').textContent = user ? 'Mein Konto' : 'Einloggen';
+      get('invite-identity').textContent = user ? 'Signed in as ' + (displayName || 'Player') : 'You can log in before joining.';
+      get('invite-account').textContent = user ? 'My account' : 'Log in';
     }
   }
 
@@ -109,15 +109,15 @@ window.sprungwerkAccountReady = (async function installAccount() {
       const {error} = result;
       if (error) {
         status.textContent = error.code === 'over_email_send_rate_limit'
-          ? 'Das E-Mail-Versandlimit ist erreicht. Bitte versuche es später erneut.'
-          : error.status === 429 ? 'Zu viele Anfragen. Bitte versuche es später erneut.'
-          : 'Das hat nicht geklappt. ' + error.message;
+          ? 'The email sending limit has been reached. Try again later.'
+          : error.status === 429 ? 'Too many requests. Try again later.'
+          : 'That did not work. ' + error.message;
         return null;
       }
       status.textContent = typeof success === 'function' ? success(result.data) : success;
       return result;
     } catch {
-      status.textContent = 'Die Verbindung ist fehlgeschlagen. Bitte versuche es erneut.';
+      status.textContent = 'Connection failed. Try again.';
     } finally {
       button.disabled = false;
     }
@@ -191,7 +191,7 @@ window.sprungwerkAccountReady = (async function installAccount() {
     const signupPassword = get('register-password');
     const result = await submit(event.submitter, () => client.auth.signUp({
       email, password: signupPassword.value, options: {emailRedirectTo: redirectUrl()}
-    }), data => data.session ? 'Dein Konto ist bereit.' : 'Schau in deinen Posteingang und bestätige deine E-Mail-Adresse.');
+    }), data => data.session ? 'Your account is ready.' : 'Check your inbox and confirm your email address.');
     if (result) {
       signupPassword.value = '';
       get('account-email').value = email;
@@ -207,63 +207,63 @@ window.sprungwerkAccountReady = (async function installAccount() {
     const email = get('account-email').value.trim();
     if (event.submitter?.value === 'reset') {
       submit(event.submitter, () => client.auth.resetPasswordForEmail(email, {redirectTo: redirectUrl('recovery')}),
-        'Falls ein Konto zu dieser Adresse existiert, erhältst du einen Link zum Zurücksetzen.');
+        'If an account exists for this address, you will receive a reset link.');
       return;
     }
     if (event.submitter?.value !== 'email') {
       if (!password.value) {
-        status.textContent = 'Gib dein Passwort ein oder fordere einen Anmeldelink an.';
+        status.textContent = 'Enter your password or request a login link.';
         password.focus();
         return;
       }
       submit(event.submitter || login.querySelector('button'), () => client.auth.signInWithPassword({
         email, password: password.value
-      }), 'Du bist angemeldet.').then(result => {if (result?.data?.session) finishLogin();});
+      }), 'You are logged in.').then(result => {if (result?.data?.session) finishLogin();});
       return;
     }
     submit(event.submitter, () => client.auth.signInWithOtp({
       email,
       options: {emailRedirectTo: redirectUrl(), shouldCreateUser: false}
-    }), 'Anmeldelink angefordert. Schau in deinen Posteingang.');
+    }), 'Login link requested. Check your inbox.');
   });
   get('account-name-form').addEventListener('submit', event => {
     event.preventDefault();
     const displayName = name.value.trim();
     if (displayName.length < 2 || displayName.length > 24) {
-      status.textContent = 'Der Anzeigename muss 2 bis 24 Zeichen lang sein.';
+      status.textContent = 'Your display name must be 2 to 24 characters.';
       return;
     }
-    submit(event.submitter, () => client.auth.updateUser({data: {display_name: displayName}}), 'Anzeigename gespeichert.');
+    submit(event.submitter, () => client.auth.updateUser({data: {display_name: displayName}}), 'Display name saved.');
   });
   get('account-email-form').addEventListener('submit', event => {
     event.preventDefault();
     const field = get('profile-email');
     const email = field.value.trim();
     if (email.toLowerCase() === user?.email?.toLowerCase()) {
-      status.textContent = 'Das ist bereits deine aktuelle E-Mail-Adresse.';
+      status.textContent = 'You are already using this email address.';
       return;
     }
     submit(event.submitter, () => client.auth.updateUser({email}, {emailRedirectTo: redirectUrl()}),
-      'Bestätige die Änderung über die Links in deinen E-Mails.').then(result => {if (result) field.value = '';});
+      'Follow the links in your emails to confirm the change.').then(result => {if (result) field.value = '';});
   });
   get('account-password-form').addEventListener('submit', event => {
     event.preventDefault();
     const field = get('profile-password');
-    submit(event.submitter, () => client.auth.updateUser({password: field.value}), 'Passwort geändert.')
+    submit(event.submitter, () => client.auth.updateUser({password: field.value}), 'Password changed.')
       .then(result => {if (result) field.value = '';});
   });
   get('account-play').addEventListener('click', () => dialog.close());
   get('account-logout').addEventListener('click', event => {
-    submit(event.currentTarget, () => client.auth.signOut({scope: 'local'}), 'Du bist abgemeldet.');
+    submit(event.currentTarget, () => client.auth.signOut({scope: 'local'}), 'You are logged out.');
   });
 
   if (callback) {
     dialog.showModal();
-    status.textContent = 'Anmeldung wird geprüft …';
+    status.textContent = 'Checking login…';
     const {data, error} = await client.auth.getSession();
     status.textContent = error || callbackError || !data.session
-      ? 'Der Anmeldelink konnte nicht verwendet werden. Fordere in diesem Browser einen neuen an.'
-      : recovery ? 'Lege jetzt ein neues Passwort fest.' : 'Du bist angemeldet.';
+      ? 'Could not use the login link. Request a new one in this browser.'
+      : recovery ? 'Set a new password.' : 'You are logged in.';
     if (!error && !callbackError && data.session) {
       if (recovery) {
         get('account-security').open = true;
