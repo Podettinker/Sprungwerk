@@ -323,7 +323,6 @@ function installVersus(game) {
       return;
     }
     if (panel.hidden) {
-      get('versus-rated').value = data.ranked ? 'ranked' : 'unranked';
       get('versus-size').value = get('size').value;
       get('versus-hints').checked = get('hints-toggle').getAttribute('aria-pressed') === 'true';
       open();
