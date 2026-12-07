@@ -12,6 +12,9 @@ function installVersus(game) {
   let ticket = null;
   const quickControls = get('quick-controls');
   const quickButton = get('quick-search');
+  const modeControls = get('versus-modes');
+  const rankedMode = get('versus-ranked-mode');
+  const privateMode = get('versus-private-mode');
   let snapshot = null;
   let busy = false;
   let polling = false;
@@ -79,6 +82,38 @@ function installVersus(game) {
     image.width = image.height = 156;
     image.alt = 'QR-Code für Raum ' + data.code;
     const link = document.createElement('a');
+    const copy = document.createElement('button');
+    copy.type = 'button';
+    copy.className = 'secondary';
+    copy.textContent = 'Link kopieren';
+    const feedback = document.createElement('span');
+    feedback.id = 'invite-copy-status';
+    feedback.setAttribute('role', 'status');
+    const fallback = document.createElement('input');
+    fallback.id = 'invite-link-input';
+    fallback.readOnly = true;
+    fallback.hidden = true;
+    fallback.setAttribute('aria-label', 'Einladungslink');
+    copy.addEventListener('click', async () => {
+      const url = link.href;
+      try {
+        await navigator.clipboard.writeText(url);
+        fallback.hidden = true;
+        feedback.textContent = 'Link kopiert.';
+      } catch {
+        fallback.value = url;
+        fallback.hidden = false;
+        fallback.focus();
+        fallback.select();
+        if (document.execCommand('copy')) {
+          fallback.hidden = true;
+          copy.focus();
+          feedback.textContent = 'Link kopiert.';
+        } else {
+          feedback.textContent = 'Der Link ist markiert. Du kannst ihn jetzt kopieren.';
+        }
+      }
+    });
     box.append(label);
     const update = url => {
       const code = qrcode(0, 'M');
@@ -87,6 +122,8 @@ function installVersus(game) {
       image.src = code.createDataURL(5, 20);
       link.href = url;
       link.textContent = url;
+      fallback.value = url;
+      feedback.textContent = '';
     };
     if (urls.length > 1) {
       const picker = document.createElement('select');
@@ -100,7 +137,7 @@ function installVersus(game) {
       box.append(picker);
     }
     update(urls[0]);
-    box.append(image, link);
+    box.append(image, link, copy, feedback, fallback);
   }
 
   function receive(data, sentAt, focus) {
@@ -115,6 +152,7 @@ function installVersus(game) {
     get('versus-create').hidden = true;
     get('versus-join').hidden = true;
     quickControls.hidden = true;
+    modeControls.hidden = true;
     for (const id of ['versus-save-setup', 'versus-cancel-setup', 'versus-setup-note']) get(id).hidden = !edit;
     if (edit && change) {
       get('versus-size').value = data.size;
@@ -173,7 +211,7 @@ function installVersus(game) {
       if (attempt === generation) {
         if (ticket) {
           stop();
-          open();
+          open('ranked');
         }
         if (session) message.dataset.offline = 'true';
         message.textContent = session
@@ -202,14 +240,19 @@ function installVersus(game) {
     if (result.open) result.close();
   }
 
-  function open() {
+  function open(mode = invited || params.has('versus') ? 'private' : null) {
     panel.hidden = false;
     toggle.textContent = invited ? 'Raum verlassen' : 'Versus verlassen';
     toggle.hidden = invited;
     get('versus-title').textContent = invited ? 'Rennen beitreten' : 'VERSUS · LIVE-RENNEN';
+    modeControls.hidden = invited;
+    rankedMode.setAttribute('aria-pressed', String(mode === 'ranked'));
+    privateMode.setAttribute('aria-pressed', String(mode === 'private'));
     get('versus-host-settings').hidden = invited;
-    get('versus-setup').hidden = false;
-    quickControls.hidden = invited || !window.sprungwerkAccount;
+    get('versus-setup').hidden = mode !== 'private';
+    quickControls.hidden = invited || mode !== 'ranked';
+    quickButton.hidden = !window.sprungwerkAccount;
+    get('quick-unavailable').hidden = Boolean(window.sprungwerkAccount);
     quickButton.textContent = 'Gegner suchen';
     get('versus-create').hidden = false;
     get('versus-join').hidden = false;
@@ -221,7 +264,8 @@ function installVersus(game) {
     get('versus-give-up').hidden = true;
     get('versus-invite').replaceChildren();
     message.textContent = invited ? 'Einladung zu Raum ' + inviteCode + '.'
-      : 'Eröffne einen Raum oder tritt mit einem Raumcode bei.';
+      : mode === 'private' ? 'Eröffne einen Raum oder tritt mit einem Raumcode bei.'
+      : mode === 'ranked' ? 'Ein Rennen auf einer extragroßen Karte mit zufälliger roter Figur.' : '';
     game.enter();
   }
 
@@ -253,7 +297,7 @@ function installVersus(game) {
   async function findOpponent() {
     if (ticket) {
       stop();
-      open();
+      open('ranked');
       return;
     }
     const attempt = generation;
@@ -268,12 +312,21 @@ function installVersus(game) {
   }
 
   window.addEventListener('sprungwerk-account-ready', () => {
-    if (!panel.hidden && !invited && !session) quickControls.hidden = false;
+    quickButton.hidden = false;
+    get('quick-unavailable').hidden = true;
+  });
+  rankedMode.addEventListener('click', () => {
+    stop();
+    open('ranked');
+  });
+  privateMode.addEventListener('click', () => {
+    stop();
+    open('private');
   });
   quickButton.addEventListener('click', findOpponent);
   get('result-search').addEventListener('click', () => {
     stop();
-    open();
+    open('ranked');
     findOpponent();
   });
   get('versus-create').addEventListener('click', () => request('create', settings()));

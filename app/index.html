@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=2.8">
-<script src="qrcode.js?v=2.8" defer></script>
-<script src="versus.js?v=2.8" defer></script>
-<script src="spiel.js?v=2.8" defer></script>
-<script src="supabase.js?v=2.8" defer></script>
-<script src="account.js?v=2.8" defer></script>
+<link rel="stylesheet" href="style.css?v=2.9">
+<script src="qrcode.js?v=2.9" defer></script>
+<script src="versus.js?v=2.9" defer></script>
+<script src="spiel.js?v=2.9" defer></script>
+<script src="supabase.js?v=2.9" defer></script>
+<script src="account.js?v=2.9" defer></script>
 </head>
 <body>
 <header class="top">
@@ -32,8 +32,13 @@
   </section>
   <section class="panel versus" id="versus" hidden>
     <h2 id="versus-title">VERSUS · LIVE-RENNEN</h2>
+    <div id="versus-modes" class="mode-actions" hidden>
+      <button id="versus-ranked-mode" class="secondary" type="button" aria-pressed="false"><strong>Ranked</strong><span>Automatische Gegnersuche mit Elo</span></button>
+      <button id="versus-private-mode" class="secondary" type="button" aria-pressed="false"><strong>Privaträume</strong><span>Freunde per Link oder QR einladen</span></button>
+    </div>
     <div class="versus-actions" id="quick-controls" hidden>
       <button id="quick-search" class="secondary" type="button">Gegner suchen</button>
+      <span id="quick-unavailable" hidden>Ranked ist in der Online-Version verfügbar.</span>
     </div>
     <div id="versus-setup" class="versus-actions">
       <div id="versus-host-settings" class="versus-actions">
@@ -73,7 +78,7 @@
       <button id="versus-give-up" class="secondary" hidden>Aufgeben</button>
     </div>
   </section>
-  <div class="layout" id="game-layout">
+  <div class="layout" id="game-layout" hidden>
     <section class="arena" aria-label="Parkour">
       <div class="arena-head"><h2 id="course"></h2><div class="course-controls">
         <span id="level"></span>
@@ -118,6 +123,19 @@
     </div>
     <button id="mode-account" class="secondary" type="button" hidden>Einloggen</button>
     <p id="mode-error" role="status" hidden></p>
+  </dialog>
+  <dialog id="solo-setup" aria-labelledby="solo-title">
+    <h2 id="solo-title">Solo-Parkour</h2>
+    <p>Die Uhr startet, sobald die Karte erscheint.</p>
+    <form id="solo-start-form" class="account-form">
+      <label for="solo-size">Größe</label>
+      <select id="solo-size"></select>
+      <label><input id="solo-hints" type="checkbox"> Zughinweise</label>
+      <div class="versus-actions">
+        <button class="secondary">Parkour starten</button>
+        <button class="secondary" id="solo-back" type="button">Zurück</button>
+      </div>
+    </form>
   </dialog>
   <dialog id="versus-result" aria-labelledby="versus-result-title">
     <h2 id="versus-result-title"></h2>

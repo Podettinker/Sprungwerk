@@ -233,3 +233,13 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #leaderboard-table { width: 100%; border-collapse: collapse; margin-top: 12px; text-align: left; }
 #leaderboard-table :is(td,th) { padding: 6px; border-bottom: 1px solid #456044; overflow-wrap: anywhere; }
 .invited #leaderboard-open, .versus-live #leaderboard-open { display: none; }
+#versus-modes[hidden], #quick-unavailable[hidden] { display: none; }
+#versus-modes { margin-bottom: 12px; }
+#versus-modes [aria-pressed="true"] { border-color: var(--lime); }
+#invite-copy-status { margin-left: 8px; color: var(--lime); }
+#solo-setup { width: min(460px, calc(100vw - 32px)); padding: clamp(16px, 5vw, 28px); border: 1px solid #75946a; border-radius: 16px; background: #1b2b20; color: var(--ink); }
+#solo-setup::backdrop { background: #111911d9; }
+#solo-setup h2 { margin: 0 0 12px; }
+#solo-size { font: inherit; background: #141d15; color: var(--ink); border: 1px solid #75946a; border-radius: 6px; padding: 8px; }
+#invite-link-input { display: block; width: 100%; margin-top: 6px; }
+#invite-link-input[hidden] { display: none; }

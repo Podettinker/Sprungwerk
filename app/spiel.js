@@ -485,10 +485,13 @@ if (typeof document !== 'undefined') {
       race = null;
       raceReady = false;
       get('versus-message').removeAttribute('data-offline');
-      get('game-layout').hidden = false;
+      get('game-layout').hidden = true;
       get('daily-toggle').hidden = false;
       sizePicker.value = daily ? 'large' : sizeName;
-      reset();
+      reset(false);
+      get('new').hidden = true;
+      const picker = get('mode-picker');
+      if (!picker.open) picker.showModal();
     },
     state(data, offset, focus) {
       const first = !race;
@@ -537,17 +540,55 @@ if (typeof document !== 'undefined') {
   });
 
   const params = new URLSearchParams(location.search);
-  if (!params.has('room') && !params.has('versus')) {
+  if (!params.has('room')) {
     const picker = get('mode-picker');
+    const prep = get('solo-setup');
+    const soloSize = get('solo-size');
+    const soloHints = get('solo-hints');
+    soloSize.replaceChildren(...[...sizePicker.options].map(option => option.cloneNode(true)));
+    const hideCourse = () => {
+      cancelAnimationFrame(frame);
+      get('game-layout').hidden = true;
+      get('status').textContent = '';
+      get('new').hidden = true;
+    };
+    const chooseMode = () => {
+      if (versus) get('versus-toggle').click();
+      if (prep.open) prep.close();
+      hideCourse();
+      if (!picker.open) picker.showModal();
+    };
     const chooseSolo = () => {
+      hideCourse();
       picker.close();
-      reset();
+      soloSize.value = sizeName;
+      soloHints.checked = showHints;
+      prep.showModal();
     };
     get('mode-solo').addEventListener('click', chooseSolo);
     picker.addEventListener('cancel', event => {
       event.preventDefault();
       chooseSolo();
     });
+    get('solo-back').addEventListener('click', chooseMode);
+    prep.addEventListener('cancel', event => {
+      event.preventDefault();
+      chooseMode();
+    });
+    get('solo-start-form').addEventListener('submit', event => {
+      event.preventDefault();
+      prep.close();
+      daily = null;
+      sizeName = soloSize.value;
+      sizePicker.value = sizeName;
+      showHints = soloHints.checked;
+      level = currentLevel();
+      write('sprungwerk.size', sizeName);
+      write('sprungwerk.moveHints', showHints);
+      get('game-layout').hidden = false;
+      reset();
+    });
+    window.addEventListener('sprungwerk-signed-in', chooseMode);
     get('mode-versus').addEventListener('click', async event => {
       if (!window.sprungwerkDesktop) {
         picker.close();
@@ -567,6 +608,6 @@ if (typeof document !== 'undefined') {
         button.disabled = false;
       }
     });
-    picker.showModal();
+    if (!params.has('versus')) chooseMode();
   }
 }

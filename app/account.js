@@ -68,6 +68,11 @@
     }
   }
 
+  function finishLogin() {
+    if (dialog.open) dialog.close();
+    window.dispatchEvent(new Event('sprungwerk-signed-in'));
+  }
+
   function redirectUrl(action = '1') {
     const redirect = new URL('/', location.origin);
     redirect.searchParams.set('account', action);
@@ -120,7 +125,8 @@
     if (result) {
       signupPassword.value = '';
       get('account-email').value = email;
-      if (!result.data.session) {
+      if (result.data.session) finishLogin();
+      else {
         registering = false;
         renderAccountMode();
       }
@@ -142,7 +148,7 @@
       }
       submit(event.submitter || login.querySelector('button'), () => client.auth.signInWithPassword({
         email, password: password.value
-      }), 'Du bist angemeldet.');
+      }), 'Du bist angemeldet.').then(result => {if (result?.data?.session) finishLogin();});
       return;
     }
     submit(event.submitter, () => client.auth.signInWithOtp({
@@ -188,9 +194,13 @@
     status.textContent = error || callbackError || !data.session
       ? 'Der Anmeldelink konnte nicht verwendet werden. Fordere in diesem Browser einen neuen an.'
       : recovery ? 'Lege jetzt ein neues Passwort fest.' : 'Du bist angemeldet.';
-    if (!error && !callbackError && data.session && recovery) {
-      get('account-security').open = true;
-      get('profile-password').focus();
+    if (!error && !callbackError && data.session) {
+      if (recovery) {
+        get('account-security').open = true;
+        get('profile-password').focus();
+      } else {
+        finishLogin();
+      }
     }
     const clean = new URL(location.href);
     for (const key of ['account', 'code', 'error', 'error_code', 'error_description']) clean.searchParams.delete(key);
