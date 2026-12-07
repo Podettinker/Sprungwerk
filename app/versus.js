@@ -1,0 +1,249 @@
+'use strict';
+
+function installVersus(game) {
+  const get = id => document.getElementById(id);
+  const panel = get('versus');
+  const message = get('versus-message');
+  const toggle = get('versus-toggle');
+  const params = new URLSearchParams(location.search);
+  const inviteCode = (params.get('room') || '').toUpperCase();
+  const invited = params.has('room');
+  let session = null;
+  let snapshot = null;
+  let busy = false;
+  let polling = false;
+  let generation = 0;
+  let timer = null;
+  let announcedRound = null;
+  const result = get('versus-result');
+
+  function updateResult(data) {
+    if (data.ended || data.setup || data.winner === null) {
+      if (result.open) result.close();
+      return;
+    }
+    const done = data.complete || data.player.finishedAt !== null || data.player.gaveUp;
+    if (!done) return;
+    const won = data.winner === data.player.id;
+    get('versus-result-title').textContent = won ? 'Du hast gewonnen!' : data.player.gaveUp ? 'Du hast aufgegeben' : 'Dein Mitspieler hat gewonnen';
+    get('versus-result-text').textContent = data.complete
+      ? 'Du ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] + ' Gegner' +
+        (data.seriesOver ? ' · Serie beendet' : '')
+      : 'Dein Mitspieler kann den Lauf noch beenden.';
+    result.classList.toggle('winner', won);
+    get('result-same').hidden = get('result-next').hidden = !(data.host && data.complete && !data.seriesOver);
+    get('result-setup').hidden = !(data.host && data.complete && data.seriesOver);
+    if (announcedRound !== data.round) {
+      announcedRound = data.round;
+      if (!result.open) result.show();
+    }
+  }
+
+  async function send(action, payload = {}) {
+    const response = await fetch('/api/versus', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({action, ...payload}), signal: AbortSignal.timeout(6000)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+  }
+
+  function showInvites(data) {
+    const box = get('versus-invite');
+    box.replaceChildren();
+    if (!data.host || data.opponent) return;
+    if (location.hostname === '127.0.0.1' && session.addresses.length === 0) {
+      box.textContent = 'Der Host hat gerade keine LAN-Adresse. Verbindet beide Geräte mit demselben Netzwerk.';
+    }
+    const urls = session.addresses.length ? session.addresses : location.hostname === '127.0.0.1'
+      ? [] : [new URL('/?room=' + data.code, location.href).href];
+    if (!urls.length) return;
+    const label = document.createElement('p');
+    label.textContent = 'Mit der Handykamera scannen oder den Link teilen.';
+    const image = document.createElement('img');
+    image.className = 'invite-qr';
+    image.width = image.height = 156;
+    image.alt = 'QR-Code für Raum ' + data.code;
+    const link = document.createElement('a');
+    box.append(label);
+    const update = url => {
+      const code = qrcode(0, 'M');
+      code.addData(url);
+      code.make();
+      image.src = code.createDataURL(5, 20);
+      link.href = url;
+      link.textContent = url;
+    };
+    if (urls.length > 1) {
+      const picker = document.createElement('select');
+      picker.setAttribute('aria-label', 'Netzwerkadresse');
+      for (const url of urls) {
+        const host = new URL(url).hostname;
+        const tailnet = /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host);
+        picker.append(new Option(tailnet ? 'Tailscale · ' + host : host, url));
+      }
+      picker.addEventListener('change', () => update(picker.value));
+      box.append(picker);
+    }
+    update(urls[0]);
+    box.append(image, link);
+  }
+
+  function receive(data, sentAt, focus) {
+    if (snapshot && data.revision < snapshot.revision) return;
+    const change = !snapshot || snapshot.revision !== data.revision;
+    snapshot = data;
+    delete message.dataset.offline;
+    const edit = data.host && data.setup && !data.ended;
+    get('versus-setup').hidden = !edit;
+    get('versus-host-settings').hidden = !edit;
+    if (invited) toggle.hidden = false;
+    get('versus-create').hidden = true;
+    get('versus-join').hidden = true;
+    for (const id of ['versus-save-setup', 'versus-cancel-setup', 'versus-setup-note']) get(id).hidden = !edit;
+    if (edit && change) {
+      get('versus-size').value = data.size;
+      get('versus-hints').checked = data.hints;
+      get('versus-target').value = String(data.target);
+      get('versus-enemy').value = data.enemy;
+    }
+    const start = get('versus-start');
+    const between = data.host && !data.ended && !data.setup && (data.start === null || data.complete);
+    get('versus-room-setup').hidden = !between;
+    start.hidden = !between || !data.opponent || data.seriesOver;
+    start.textContent = data.start === null ? 'Rennen starten'
+      : 'Nächstes Rennen · gleiche Karte';
+    const newMap = get('versus-new-map');
+    newMap.hidden = start.hidden || data.start === null;
+    newMap.textContent = 'Nächstes Rennen · neue Karte';
+    if (change) showInvites(data);
+    game.state(data, data.now + (performance.now() - sentAt) / 2 - performance.now(), focus);
+    if (change) updateResult(data);
+    if (data.ended) {
+      message.textContent = invited ? 'Der Raum wurde geschlossen.' : 'Der Raum wurde verlassen. Öffne Versus erneut für ein neues Rennen.';
+      clearInterval(timer);
+    }
+  }
+
+  async function request(action, payload) {
+    const poll = action === 'state';
+    if (busy || (poll && polling)) return;
+    if (poll) polling = true;
+    else busy = true;
+    const attempt = generation;
+    const sentAt = performance.now();
+    try {
+      const data = await send(action, {...session, ...payload});
+      if (attempt !== generation) return;
+      if (data.token) {
+        session = {code: data.code, token: data.token, addresses: data.addresses || []};
+        timer = setInterval(() => request('state'), 150);
+      }
+      receive(data, sentAt, payload?.focus);
+    } catch (error) {
+      if (attempt === generation) {
+        if (session) message.dataset.offline = 'true';
+        message.textContent = session
+          ? 'Verbindung unterbrochen. Versuche, den Raum wieder zu erreichen …'
+          : error.message === 'Failed to fetch' ? 'Der Spielserver ist nicht erreichbar.' : error.message;
+      }
+    } finally {
+      if (attempt === generation) {
+        if (poll) polling = false;
+        else busy = false;
+      }
+    }
+  }
+
+  function stop() {
+    generation++;
+    busy = false;
+    polling = false;
+    clearInterval(timer);
+    if (session) send('leave', session).catch(() => {});
+    session = null;
+    snapshot = null;
+    announcedRound = null;
+    if (result.open) result.close();
+  }
+
+  function open() {
+    panel.hidden = false;
+    toggle.textContent = invited ? 'Raum verlassen' : 'Versus verlassen';
+    toggle.hidden = invited;
+    get('versus-title').textContent = invited ? 'Rennen beitreten' : 'VERSUS · LIVE-RENNEN';
+    get('versus-host-settings').hidden = invited;
+    get('versus-setup').hidden = false;
+    get('versus-create').hidden = false;
+    get('versus-join').hidden = false;
+    get('versus-score').hidden = true;
+    get('versus-clock').hidden = true;
+    for (const id of ['versus-room-setup', 'versus-save-setup', 'versus-cancel-setup', 'versus-setup-note']) get(id).hidden = true;
+    get('versus-start').hidden = true;
+    get('versus-new-map').hidden = true;
+    get('versus-give-up').hidden = true;
+    get('versus-invite').replaceChildren();
+    message.textContent = invited ? 'Einladung zu Raum ' + inviteCode + '.'
+      : 'Eröffne einen Raum oder tritt mit einem Raumcode bei.';
+    game.enter();
+  }
+
+  toggle.addEventListener('click', async () => {
+    if (window.sprungwerkDesktop) {
+      try { await window.sprungwerkDesktop.openVersus(); }
+      catch { get('status').textContent = 'Der lokale Spielserver konnte nicht gestartet werden.'; }
+      return;
+    }
+    if (panel.hidden) {
+      get('versus-size').value = get('size').value;
+      get('versus-hints').checked = get('hints-toggle').getAttribute('aria-pressed') === 'true';
+      open();
+    } else {
+      stop();
+      if (invited) {
+        open();
+        return;
+      }
+      panel.hidden = true;
+      toggle.textContent = 'Versus';
+      game.exit();
+    }
+  });
+  const settings = () => ({
+    size: get('versus-size').value, hints: get('versus-hints').checked,
+    target: Number(get('versus-target').value), enemy: get('versus-enemy').value
+  });
+  get('versus-create').addEventListener('click', () => request('create', settings()));
+  get('versus-room-setup').addEventListener('click', () => request('setup'));
+  get('versus-save-setup').addEventListener('click', () => request('save-setup', settings()));
+  get('versus-cancel-setup').addEventListener('click', () => request('cancel-setup'));
+  get('versus-join').addEventListener('submit', event => {
+    event.preventDefault();
+    request('join', {code: invited ? inviteCode : get('versus-code').value.trim().toUpperCase()});
+  });
+  get('versus-start').addEventListener('click', () => request('start'));
+  get('versus-new-map').addEventListener('click', () => request('start', {newMap: true}));
+  get('result-setup').addEventListener('click', () => request('setup'));
+  get('result-same').addEventListener('click', () => request('start'));
+  get('result-next').addEventListener('click', () => request('start', {newMap: true}));
+  get('versus-give-up').addEventListener('click', () => {
+    if (snapshot && window.confirm('Diesen Lauf aufgeben?')) request('give-up', {round: snapshot.round});
+  });
+  window.addEventListener('pagehide', () => {
+    if (session) navigator.sendBeacon('/api/versus', JSON.stringify({action: 'leave', ...session}));
+  });
+
+  if (invited || params.has('versus')) {
+    if (invited) {
+      document.body.classList.add('invited');
+      const codeInput = get('versus-code');
+      codeInput.value = inviteCode;
+      codeInput.readOnly = true;
+      codeInput.hidden = true;
+    }
+    open();
+  }
+
+  return (cell, focus) => request('move', {cell, round: snapshot.round, moves: snapshot.player.moves, hits: snapshot.player.hits, focus});
+}

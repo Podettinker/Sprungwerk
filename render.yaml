@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: sprungwerk-beta
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: node --check server.cjs
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: NEXT_PUBLIC_SUPABASE_URL
+        sync: false
+      - key: NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+        sync: false

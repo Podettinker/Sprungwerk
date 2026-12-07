@@ -1,0 +1,558 @@
+'use strict';
+
+const sizes = {
+  small: {width: 7, height: 5, count: 15, walks: 8, minSteps: 3, maxSteps: 6, pawnCount: 1, fragileCount: 1, limits: [3, 5, 8]},
+  medium: {width: 9, height: 7, count: 26, walks: 13, minSteps: 5, maxSteps: 10, pawnCount: 2, fragileCount: 2, limits: [4, 7, 10]},
+  large: {width: 13, height: 9, count: 46, walks: 24, minSteps: 7, maxSteps: 14, pawnCount: 3, fragileCount: 3, limits: [5, 8, 12]},
+  extra: {width: 17, height: 11, count: 70, walks: 36, minSteps: 9, maxSteps: 18, pawnCount: 5, fragileCount: 5, limits: [7, 11, 16]}
+};
+const names = ['Moosgrat', 'Windkante', 'Grüne Schlucht', 'Farninseln', 'Nebelhöhe', 'Steinbogen'];
+const offsets = [[1,2], [2,1], [2,-1], [1,-2], [-1,-2], [-2,-1], [-2,1], [-1,2]];
+
+function neighbors(cell, {width, height} = sizes.medium) {
+  const x = cell % width;
+  const y = Math.floor(cell / width);
+  return offsets.map(([dx, dy]) => [x + dx, y + dy])
+    .filter(([nx, ny]) => nx >= 0 && nx < width && ny >= 0 && ny < height)
+    .map(([nx, ny]) => ny * width + nx);
+}
+
+function distances(start, platforms, size) {
+  const result = new Map([[start, 0]]);
+  const queue = [start];
+  for (const cell of queue) {
+    for (const next of neighbors(cell, size)) {
+      if (!platforms.has(next) || result.has(next)) continue;
+      result.set(next, result.get(cell) + 1);
+      queue.push(next);
+    }
+  }
+  return result;
+}
+
+function addChallenges(start, goal, platforms, size, fromStart) {
+  const steps = fromStart.get(goal);
+  const toGoal = distances(goal, platforms, size);
+  const detour = cell => fromStart.get(cell) + toGoal.get(cell) - steps;
+  const candidates = [...fromStart.keys()].filter(cell => detour(cell) > 0 && detour(cell) <= 4);
+  if (candidates.length < size.pawnCount) return null;
+  const pawns = new Set(Array.from({length: size.pawnCount}, (_, index) =>
+    candidates[Math.floor((index + 0.5) * candidates.length / size.pawnCount)]
+  ));
+
+  const fragile = new Set();
+  const stable = new Set(fromStart.keys());
+  const removable = [...stable].filter(cell => cell !== start && cell !== goal && !pawns.has(cell));
+  removable.sort((a, b) => detour(a) - detour(b));
+  for (const cell of removable) {
+    stable.delete(cell);
+    fragile.add(cell);
+    // Keep every permanent platform connected, with a permanent exit from every fragile platform.
+    const connected = distances(start, stable, size).size === stable.size;
+    const canLeave = connected && [...fragile].every(tile => neighbors(tile, size).some(next => stable.has(next)));
+    if (!canLeave) {
+      stable.add(cell);
+      fragile.delete(cell);
+    }
+    if (fragile.size === size.fragileCount) return {start, goal, steps, platforms, ...size, pawns, fragile};
+  }
+  return null;
+}
+
+function makeLandscapeCourse(level, sizeName) {
+  const size = sizes[sizeName];
+  const {width, height, count, walks, minSteps, maxSteps} = size;
+  const starts = Array.from({length: height}, (_, y) => y * width);
+  let seed = level >>> 0;
+  const random = () => {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  const pick = options => options[Math.floor(random() * options.length)];
+  for (let attempt = 0; attempt < 160; attempt++) {
+    const start = pick(starts);
+    const platforms = new Set([start]);
+    let current = start;
+    for (let i = 0; i < walks; i++) {
+      const options = neighbors(current, size).filter(cell => !platforms.has(cell));
+      if (!options.length) break;
+      current = pick(options);
+      platforms.add(current);
+    }
+    while (platforms.size < count) platforms.add(Math.floor(random() * width * height));
+    const reachable = distances(start, platforms, size);
+    const candidates = [...reachable].filter(([cell, steps]) => cell % width >= width - 3 && steps >= minSteps && steps <= maxSteps);
+    if (candidates.length) {
+      const [goal] = pick(candidates);
+      const course = addChallenges(start, goal, platforms, size, reachable);
+      if (course) return course;
+    }
+  }
+  const fallback = {
+    small: [7, 18, [7,16,3,8,23,18,9,0,15,22,14,20,29,34,30]],
+    medium: [9, 61, [9,20,3,10,29,22,11,0,19,2,21,14,7,24,61,54,43,33,13,6,4,8,44,36,23,16]],
+    large: [26, 103, [26,41,16,1,28,17,2,13,40,15,30,19,8,33,48,73,98,87,60,45,34,61,88,103,76,82,68,44,108,20,39,115,64,54,116,102,83,112,114,18,43,80,57,69,38,111]],
+    extra: [34, 186, [34,53,20,1,36,21,2,17,52,19,38,23,8,41,60,93,126,111,76,57,42,77,112,131,166,147,128,95,114,79,94,113,98,63,30,15,50,185,163,133,179,182,28,69,92,32,110,61,3,177,43,155,4,71,64,24,151,27,148,174,5,186,150,85,73,125,180,137,91,168]]
+  };
+  const [start, goal, cells] = fallback[sizeName];
+  const platforms = new Set(cells);
+  return addChallenges(start, goal, platforms, size, distances(start, platforms, size));
+}
+
+function makeCourse(level, sizeName = 'medium') {
+  const course = makeLandscapeCourse(level, sizeName);
+  if (sizeName !== 'extra') return course;
+  const {width, height} = course;
+  const transpose = cell => (cell % width) * height + Math.floor(cell / width);
+  const transposeSet = cells => new Set([...cells].map(transpose));
+  return {...course, width: height, height: width, start: transpose(course.start), goal: transpose(course.goal),
+    platforms: transposeSet(course.platforms), pawns: transposeSet(course.pawns), fragile: transposeSet(course.fragile)};
+}
+
+const berlinDate = new Intl.DateTimeFormat('de-DE', {
+  timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit'
+});
+
+function dailyChallenge(date = new Date()) {
+  const parts = Object.fromEntries(berlinDate.formatToParts(date).map(({type, value}) => [type, value]));
+  const {year, month, day} = parts;
+  return {id: year + '-' + month + '-' + day, label: day + '.' + month + '.' + year,
+    seed: Number(year + month + day)};
+}
+
+if (typeof module !== 'undefined') module.exports = {makeCourse, neighbors, distances, dailyChallenge, sizes};
+
+if (typeof document !== 'undefined') {
+  const get = id => document.getElementById(id);
+  const numberOf = level => String(level).padStart(2, '0');
+  const read = key => {
+    try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
+  };
+  const write = (key, value) => {
+    try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* Spiel bleibt verfügbar. */ }
+  };
+  const savedSize = read('sprungwerk.size');
+  let sizeName = Object.hasOwn(sizes, savedSize) ? savedSize : 'medium';
+  const levels = read('sprungwerk.levels') || {};
+  const savedLevel = read('sprungwerk.level');
+  const recordsKey = 'sprungwerk.mobileEditionRecords';
+  const records = read(recordsKey) || {};
+  const ghostsKey = 'sprungwerk.mobileEditionGhosts';
+  const ghosts = read(ghostsKey) || {};
+  const ghostToggle = get('ghost-enabled');
+  ghostToggle.checked = read('sprungwerk.ghostEnabled') !== false;
+  const ghostMarker = document.createElement('span');
+  ghostMarker.className = 'ghost-marker';
+  ghostMarker.setAttribute('aria-hidden', 'true');
+  ghostMarker.textContent = '♞';
+  ghostMarker.hidden = true;
+  let recording, ghostRun, ghostIndex;
+  let showHints = read('sprungwerk.moveHints') !== false;
+  const hintsToggle = get('hints-toggle');
+  const medalTimes = (limits, hints) => limits.map((seconds, index) => seconds + (hints ? 0 : index + 2));
+  levels.medium ??= savedLevel;
+  const currentLevel = () => Number.isSafeInteger(levels[sizeName]) && levels[sizeName] > 0 ? levels[sizeName] : 1;
+  let level = currentLevel();
+  let daily = null;
+  let versus = false;
+  let race = null;
+  const enemyMarker = document.createElement('span');
+  enemyMarker.className = 'enemy-marker';
+  enemyMarker.textContent = '♜';
+  enemyMarker.setAttribute('aria-hidden', 'true');
+  enemyMarker.hidden = true;
+  const enemySymbols = {rook: '♜', bishop: '♝', king: '♚', queen: '♛'};
+  let hitAtMove = null;
+  let raceOffset = 0;
+  let raceReady = false;
+  let versusMove;
+  const recordId = () => {
+    const track = daily ? 'large:daily:' + daily.id : sizeName + ':' + level;
+    return track + (showHints ? ':guided' : ':plain');
+  };
+  let course, position, moves, started, elapsed, finished, medal, frame, remainingPawns, available;
+
+  function format(ms) {
+    const centiseconds = Math.floor(ms / 10);
+    const pad = number => String(number).padStart(2, '0');
+    return pad(Math.floor(centiseconds / 6000)) + ':' +
+      pad(Math.floor(centiseconds / 100) % 60) + '.' + pad(centiseconds % 100);
+  }
+
+  function medalLimits() {
+    const [gold, silver, bronze] = medalTimes(course.limits, showHints);
+    return [
+      {name: 'Gold', color: '#ffd180', seconds: gold},
+      {name: 'Silber', color: '#d2ded9', seconds: silver},
+      {name: 'Bronze', color: '#e5a678', seconds: bronze}
+    ];
+  }
+
+  function updateTime() {
+    const time = format(elapsed);
+    get('time').textContent = time;
+    if (versus) get('versus-clock').textContent = time;
+  }
+
+  function updateGhost() {
+    ghostMarker.classList.toggle('opponent-marker', versus);
+    if (versus) {
+      ghostMarker.hidden = !race?.opponent || !raceReady;
+      if (!ghostMarker.hidden) placeMarker(race.opponent.cell);
+      return;
+    }
+    ghostMarker.hidden = !ghostRun || !ghostToggle.checked || finished;
+    if (ghostMarker.hidden) return;
+    while (ghostIndex + 1 < ghostRun.length && ghostRun[ghostIndex + 1].at <= elapsed) {
+      ghostIndex++;
+    }
+    placeMarker(ghostRun[ghostIndex].cell);
+  }
+
+  function placeMarker(cell) {
+    ghostMarker.style.left = ((cell % course.width + 0.79) / course.width * 100) + '%';
+    ghostMarker.style.top = ((Math.floor(cell / course.width) + 0.24) / course.height * 100) + '%';
+  }
+
+  ghostToggle.addEventListener('change', () => {
+    write('sprungwerk.ghostEnabled', ghostToggle.checked);
+    updateGhost();
+  });
+
+  function tick(now) {
+    if (versus) {
+      if (race) tickRace(now);
+    } else {
+      elapsed = Math.max(0, now - started);
+      updateTime();
+    }
+    updateGhost();
+    frame = requestAnimationFrame(tick);
+  }
+
+  function tickRace(now) {
+    const clock = now + raceOffset;
+    const ready = !race.setup && race.start !== null && clock >= race.start;
+    if (ready !== raceReady) {
+      raceReady = ready;
+      get('game-layout').hidden = !ready;
+      document.body.classList.toggle('versus-live', ready);
+      if (ready) window.scrollTo(0, 0);
+      render(false);
+    }
+    const result = race.winner === null ? ''
+      : race.winner === race.player.id ? 'Du hast gewonnen!' : 'Dein Mitspieler hat gewonnen.';
+    let text = 'Raum ' + race.code + ' · ';
+    if (race.setup) text += race.host ? 'Raumeinstellungen bearbeiten.' : 'Der Host bearbeitet das Raum-Setup.';
+    else if (!race.opponent) text += 'Warte auf den zweiten Spieler.';
+    else if (race.start === null) text += race.host ? 'Beide Spieler sind bereit.' : 'Warte auf den Start durch den Host.';
+    else if (!ready) text += 'Start in ' + Math.max(1, Math.ceil((race.start - clock) / 1000)) + ' …';
+    else if (result) {
+      text += race.player.gaveUp ? 'Du hast aufgegeben.' : result;
+      if (race.player.finishedAt !== null) text += ' · Deine Zeit ' + format(race.player.finishedAt - race.start);
+      if (race.opponent.finishedAt !== null) text += ' · Gegnerzeit ' + format(race.opponent.finishedAt - race.start);
+      if (race.opponent.gaveUp) text += ' · Gegner hat aufgegeben.';
+      if (race.seriesOver && race.complete) text += race.scores[race.player.id] >= race.target
+        ? ' Serie gewonnen!' : ' Serie verloren.';
+      if (!race.complete && race.player.finishedAt === null && !race.player.gaveUp) text += ' Du kannst weiterlaufen.';
+    }
+    else text += 'Live · Gegner ' + (course.pawns.size - race.opponent.pawns) + '/' + course.pawns.size + ' Bauern';
+    if (ready && hitAtMove === race.player.moves && !race.player.gaveUp && !race.ended) text += ' · Rote Figur hat dich erwischt!';
+    if (race.ended) text = 'Der Raum wurde verlassen. Öffne Versus erneut für ein neues Rennen.';
+    const message = get('versus-message');
+    if (!message.dataset.offline && message.textContent !== text) message.textContent = text;
+    get('versus-clock').hidden = !ready;
+    get('versus-give-up').hidden = !ready || race.ended || race.complete || race.player.finishedAt !== null || race.player.gaveUp;
+    if (ready) {
+      elapsed = Math.max(0, (race.player.finishedAt ?? race.player.gaveUpAt ?? race.stopAt ?? clock) - race.start);
+      updateTime();
+    }
+  }
+
+  function render(focusCell) {
+    const hints = versus ? race.hints : showHints;
+    get('course').textContent = versus ? 'Live-Rennen' : daily ? 'Tagesrennen' : names[(level - 1) % names.length];
+    get('level').textContent = versus ? 'Raum ' + race.code : daily ? daily.label : 'Parkour ' + numberOf(level);
+    get('daily-toggle').textContent = daily ? 'Zurück zum Parkour' : 'Tagesrennen';
+    get('size').disabled = versus || Boolean(daily);
+    get('new').hidden = versus || Boolean(daily);
+    hintsToggle.setAttribute('aria-pressed', String(showHints));
+    get('hints-state').textContent = showHints ? 'An' : 'Aus';
+    get('hint-key').hidden = !hints;
+    get('opponent-key').hidden = !versus;
+    get('restart').hidden = versus;
+    get('medal-panel').hidden = versus;
+    get('ghost-panel').hidden = versus;
+    get('moves').textContent = moves + (moves === 1 ? ' Zug' : ' Züge');
+    get('pawns').textContent = (course.pawns.size - remainingPawns.size) + '/' + course.pawns.size + ' Bauern';
+    const best = records[recordId()];
+    get('best').hidden = versus;
+    get('best').textContent = best == null ? 'Bestzeit –' : 'Bestzeit ' + format(best);
+    const awards = Object.entries(records).filter(([id, ms]) => {
+      const size = id.split(':')[0];
+      return ms <= medalTimes(sizes[size].limits, id.endsWith(':guided'))[2] * 1000;
+    }).length;
+    get('records').textContent = awards + (awards === 1 ? ' Medaille' : ' Medaillen');
+    updateTime();
+
+    get('medals').replaceChildren(...medalLimits().map(({name, color, seconds}) => {
+      const row = document.createElement('div');
+      row.className = 'medal' + (medal === name ? ' earned' : '');
+      row.style.setProperty('--medal', color);
+      const mark = document.createElement('i');
+      const limit = document.createElement('strong');
+      limit.textContent = '≤ ' + seconds + ' s';
+      row.append(mark, name, limit);
+      return row;
+    }));
+
+    get('ghost-description').textContent = ghostRun
+      ? 'Referenzzeit ' + format(ghostRun.at(-1).at)
+      : 'Schließe einen Lauf ab, um deinen Geist freizuschalten.';
+
+    const lockedBoard = finished || (versus && !raceReady);
+    const legal = lockedBoard ? [] : neighbors(position, course);
+    const board = get('board');
+    const {width, height} = course;
+    board.style.setProperty('--columns', width);
+    board.style.setProperty('--rows', height);
+    board.replaceChildren(...[...available].sort((a, b) => a - b).map(cell => {
+      const x = cell % width;
+      const y = Math.floor(cell / width);
+      const current = cell === position;
+      const possible = legal.includes(cell);
+      const marked = hints && possible;
+      const isStart = cell === course.start;
+      const goal = cell === course.goal;
+      const pawn = remainingPawns.has(cell);
+      const fragile = course.fragile.has(cell);
+      const locked = goal && remainingPawns.size > 0;
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.dataset.cell = cell;
+      tile.className = ['tile', isStart && 'start', goal && 'goal', locked && 'locked', pawn && 'pawn', fragile && 'fragile', current && 'current', marked && 'possible'].filter(Boolean).join(' ');
+      tile.style.gridColumn = x + 1;
+      tile.style.gridRow = y + 1;
+      tile.disabled = lockedBoard || (hints && !possible);
+      tile.setAttribute('aria-label', [
+        'Feld ' + String.fromCharCode(65 + x) + (y + 1),
+        isStart && 'Start', goal && (locked ? 'Ziel, Bauern fehlen' : 'Ziel'), pawn && 'Bauer', fragile && 'Brüchig, nur einmal betretbar',
+        current && 'Springer', marked && 'Möglicher Zug'
+      ].filter(Boolean).join(', '));
+      if (current) {
+        const piece = document.createElement('span');
+        piece.className = 'piece';
+        piece.textContent = '♞';
+        if (moves > 0) piece.classList.add('piece-arrival');
+        tile.append(piece);
+      } else {
+        tile.textContent = pawn ? '♟' : goal ? '⚑' : isStart ? '⌂' : fragile ? '1' : marked ? '•' : '';
+      }
+      if (!tile.disabled) tile.addEventListener('click', event => jump(cell, event.detail === 0));
+      return tile;
+    }), ghostMarker, enemyMarker);
+    updateGhost();
+    if (focusCell) (board.querySelector('.possible, .current:not(:disabled)') || (versus ? get('versus-toggle') : get('restart'))).focus();
+  }
+
+  function jump(cell, fromKeyboard) {
+    if (finished || !available.has(cell) || !neighbors(position, course).includes(cell)) return;
+    if (versus) {
+      if (raceReady) versusMove(cell, fromKeyboard);
+      return;
+    }
+    if (course.fragile.has(position)) available.delete(position);
+    position = cell;
+    elapsed = performance.now() - started;
+    recording.push({cell: position, at: elapsed});
+    moves++;
+    remainingPawns.delete(position);
+    get('status').textContent = '';
+    if (position === course.goal && remainingPawns.size > 0) {
+      get('status').textContent = 'Fange zuerst alle Bauern.';
+    }
+    if (position === course.goal && remainingPawns.size === 0) {
+      cancelAnimationFrame(frame);
+      finished = true;
+      medal = medalLimits().find(entry => elapsed <= entry.seconds * 1000)?.name;
+      if (records[recordId()] == null || elapsed < records[recordId()]) {
+        records[recordId()] = elapsed;
+        write(recordsKey, records);
+      }
+      const reference = ghostRun?.at(-1).at;
+      let comparison = '';
+      if (reference !== undefined && ghostToggle.checked) {
+        const difference = Math.round((elapsed - reference) / 10) / 100;
+        comparison = difference === 0 ? ' · Gleichauf mit dem Geist'
+          : ' · ' + Math.abs(difference).toFixed(2).replace('.', ',') + ' s ' +
+            (difference < 0 ? 'vor' : 'hinter') + ' dem Geist';
+      }
+      if (reference === undefined || elapsed < reference) {
+        ghosts[recordId()] = recording;
+        write(ghostsKey, ghosts);
+      }
+      get('status').textContent = 'Ziel erreicht in ' + format(elapsed) +
+        (medal ? ' · ' + medal : ' · Zeitlimit für Bronze überschritten') + comparison;
+    }
+    render(fromKeyboard);
+  }
+
+  function reset(startClock = true) {
+    cancelAnimationFrame(frame);
+    course = daily ? makeCourse(daily.seed, 'large') : makeCourse(level, sizeName);
+    position = course.start;
+    available = new Set(course.platforms);
+    recording = [{cell: position, at: 0}];
+    ghostRun = ghosts[recordId()];
+    ghostIndex = 0;
+    moves = 0;
+    elapsed = 0;
+    remainingPawns = new Set(course.pawns);
+    finished = false;
+    medal = null;
+    get('status').textContent = '';
+    render(false);
+    started = performance.now();
+    if (startClock) frame = requestAnimationFrame(tick);
+  }
+
+  hintsToggle.addEventListener('click', () => {
+    showHints = !showHints;
+    write('sprungwerk.moveHints', showHints);
+    reset();
+  });
+  const sizePicker = get('size');
+  sizePicker.value = sizeName;
+  sizePicker.addEventListener('change', () => {
+    sizeName = sizePicker.value;
+    write('sprungwerk.size', sizeName);
+    level = currentLevel();
+    reset();
+  });
+  get('daily-toggle').addEventListener('click', () => {
+    daily = daily ? null : dailyChallenge();
+    sizePicker.value = daily ? 'large' : sizeName;
+    reset();
+  });
+  get('restart').addEventListener('click', reset);
+  get('new').addEventListener('click', () => {
+    level = level === Number.MAX_SAFE_INTEGER ? 1 : level + 1;
+    levels[sizeName] = level;
+    write('sprungwerk.levels', levels);
+    reset();
+  });
+  if (location.protocol === 'https:') {
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+    fetch('/downloads/Sprungwerk-Setup.exe', {method: 'HEAD'}).then(response => {
+      get('download').hidden = !response.ok;
+    }).catch(() => {});
+  }
+  reset(false);
+  versusMove = installVersus({
+    enter() {
+      versus = true;
+      race = null;
+      raceReady = false;
+      enemyMarker.hidden = true;
+      document.body.classList.remove('versus-live');
+      get('versus-message').removeAttribute('data-offline');
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(tick);
+      get('game-layout').hidden = true;
+      get('daily-toggle').hidden = true;
+      get('new').hidden = true;
+      get('status').textContent = '';
+      get('size').disabled = true;
+    },
+    exit() {
+      versus = false;
+      enemyMarker.hidden = true;
+      document.body.classList.remove('versus-live');
+      race = null;
+      raceReady = false;
+      get('versus-message').removeAttribute('data-offline');
+      get('game-layout').hidden = false;
+      get('daily-toggle').hidden = false;
+      sizePicker.value = daily ? 'large' : sizeName;
+      reset();
+    },
+    state(data, offset, focus) {
+      const first = !race;
+      const newMap = first || data.seed !== race.seed;
+      const hit = !first && data.round === race.round && data.player.hits > race.player.hits;
+      const won = data.winner === data.player.id && (first || race.winner !== data.winner || race.round !== data.round);
+      if (first || data.round !== race.round) hitAtMove = null;
+      if (hit) hitAtMove = data.player.moves;
+      const changed = newMap || hit || data.round !== race.round || data.player.moves !== race.player.moves ||
+        data.player.finishedAt !== race.player.finishedAt || data.player.gaveUp !== race.player.gaveUp || data.complete !== race.complete || data.ended !== race.ended;
+      race = data;
+      raceOffset = offset;
+      if (newMap) {
+        course = makeCourse(data.seed, data.size);
+        sizePicker.value = data.size;
+      }
+      if (changed) {
+        position = data.player.cell;
+        moves = data.player.moves;
+        remainingPawns = new Set(data.player.pawns);
+        available = new Set([...course.platforms].filter(cell => !data.player.used.includes(cell)));
+        finished = data.complete || data.player.finishedAt !== null || data.player.gaveUp || data.ended;
+        medal = null;
+        ghostRun = null;
+        render(focus);
+      }
+      const score = get('versus-score');
+      score.hidden = false;
+      const scoreText = 'Du ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] +
+        ' Gegner · First to ' + data.target;
+      if (score.textContent !== scoreText) score.textContent = scoreText;
+      enemyMarker.hidden = data.enemyCell === null || data.setup || data.ended;
+      if (!enemyMarker.hidden) {
+        enemyMarker.textContent = enemySymbols[data.piece];
+        enemyMarker.style.left = ((data.enemyCell % course.width + 0.5) / course.width * 100) + '%';
+        enemyMarker.style.top = ((Math.floor(data.enemyCell / course.width) + 0.5) / course.height * 100) + '%';
+      }
+      if (won && !matchMedia('(prefers-reduced-motion: reduce)').matches) score.animate([{transform:'scale(1)'}, {transform:'scale(1.09)'}, {transform:'scale(1)'}],
+        {duration:420});
+      if (hit && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        get('board').animate([{opacity:1}, {opacity:.55}, {opacity:1}], {duration:300});
+      }
+      tickRace(performance.now());
+      updateGhost();
+    }
+  });
+
+  const params = new URLSearchParams(location.search);
+  if (!params.has('room') && !params.has('versus')) {
+    const picker = get('mode-picker');
+    const chooseSolo = () => {
+      picker.close();
+      reset();
+    };
+    get('mode-solo').addEventListener('click', chooseSolo);
+    picker.addEventListener('cancel', event => {
+      event.preventDefault();
+      chooseSolo();
+    });
+    get('mode-versus').addEventListener('click', async event => {
+      if (!window.sprungwerkDesktop) {
+        picker.close();
+        get('versus-toggle').click();
+        return;
+      }
+      const button = event.currentTarget;
+      const error = get('mode-error');
+      button.disabled = true;
+      error.hidden = true;
+      try {
+        await window.sprungwerkDesktop.openVersus();
+      } catch {
+        error.textContent = 'Der lokale Spielserver konnte nicht gestartet werden.';
+        error.hidden = false;
+      } finally {
+        button.disabled = false;
+      }
+    });
+    picker.showModal();
+  }
+}
