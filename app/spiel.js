@@ -245,6 +245,7 @@ if (typeof document !== 'undefined') {
     let text = 'Raum ' + race.code + ' · ';
     if (race.setup) text += race.host ? 'Raumeinstellungen bearbeiten.' : 'Der Host bearbeitet das Raum-Setup.';
     else if (!race.opponent) text += 'Warte auf den zweiten Spieler.';
+    else if (race.quick && race.start === null) text += 'Gegner gefunden. Der Start wird vorbereitet …';
     else if (race.start === null) text += race.host ? 'Beide Spieler sind bereit.' : 'Warte auf den Start durch den Host.';
     else if (!ready) text += 'Start in ' + Math.max(1, Math.ceil((race.start - clock) / 1000)) + ' …';
     else if (result) {

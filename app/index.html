@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=2.4">
-<script src="qrcode.js?v=2.4" defer></script>
-<script src="versus.js?v=2.4" defer></script>
-<script src="spiel.js?v=2.4" defer></script>
-<script src="supabase.js?v=2.4" defer></script>
-<script src="account.js?v=2.4" defer></script>
+<link rel="stylesheet" href="style.css?v=2.5">
+<script src="qrcode.js?v=2.5" defer></script>
+<script src="versus.js?v=2.5" defer></script>
+<script src="spiel.js?v=2.5" defer></script>
+<script src="supabase.js?v=2.5" defer></script>
+<script src="account.js?v=2.5" defer></script>
 </head>
 <body>
 <header class="top">
@@ -31,6 +31,9 @@
   </section>
   <section class="panel versus" id="versus" hidden>
     <h2 id="versus-title">VERSUS · LIVE-RENNEN</h2>
+    <div class="versus-actions" id="quick-controls" hidden>
+      <button id="quick-search" class="secondary" type="button">Gegner suchen</button>
+    </div>
     <div id="versus-setup" class="versus-actions">
       <div id="versus-host-settings" class="versus-actions">
         <label for="versus-size">Größe</label>
@@ -119,6 +122,7 @@
     <h2 id="versus-result-title"></h2>
     <p id="versus-result-text"></p>
     <div class="versus-actions">
+      <button id="result-search" type="button" class="secondary" hidden>Erneut Gegner suchen</button>
       <button id="result-same" type="button" class="secondary" hidden>Gleiche Karte</button>
       <button id="result-setup" type="button" class="secondary" hidden>Zum Raum-Setup</button>
       <button id="result-next" type="button" class="secondary" hidden>Nächste Karte</button>

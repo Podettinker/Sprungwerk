@@ -7,6 +7,7 @@ const {join} = require('node:path');
 const {makeCourse, neighbors, distances, sizes} = require('./app/spiel.js');
 
 const types = {
+  'web-paket.html': 'text/html; charset=utf-8',
   'account.js': 'text/javascript; charset=utf-8', 'supabase.js': 'text/javascript; charset=utf-8',
   'supabase.LICENSE': 'text/plain; charset=utf-8',
   'index.html': 'text/html; charset=utf-8', 'spiel.js': 'text/javascript; charset=utf-8',
@@ -18,6 +19,7 @@ const types = {
 
 function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
   const rooms = new Map();
+  const searches = new Map();
 
   function respond(res, status, data) {
     res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
@@ -149,7 +151,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
     const opponent = room.players.find(candidate => candidate !== player);
     const now = Date.now();
     return {
-      code: room.code, host: player.id === 0, size: room.size, hints: room.hints, seed: room.seed,
+      code: room.code, quick: Boolean(room.quick), host: player.id === 0, size: room.size, hints: room.hints, seed: room.seed,
       round: room.round, revision: room.revision, now, start: room.start, winner: room.winner,
       scores: room.scores, target: room.target, seriesOver: seriesOver(room), enemy: room.enemy,
       piece: room.piece, enemyCell: enemyCell(room, now), setup: room.setup, stopAt: room.stopAt,
@@ -161,28 +163,108 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
     };
   }
 
-  function handle(data, req) {
-    const {action, code, token} = data;
-    if (action === 'create') {
-      for (const [id, room] of rooms) {
-        if (Date.now() - room.lastActive > 3_600_000) rooms.delete(id);
+  function openRoom(size, options) {
+    for (const [id, room] of rooms) {
+      if (Date.now() - room.lastActive > 3_600_000) rooms.delete(id);
+    }
+    if (rooms.size >= 300) return null;
+    let code;
+    do { code = randomBytes(3).toString('hex').toUpperCase(); } while (rooms.has(code));
+    const track = freshTrack(size, options.enemy);
+    const host = freshPlayer(randomBytes(24).toString('hex'), 0, track.course);
+    const room = {code, size, ...options, ...track, scores: [0, 0], setup: false,
+      players: [host], lastActive: Date.now(), round: 0, revision: 0, start: null,
+      winner: null, ended: false, patrolTick: -1, stopAt: null, piece: null, patrol: []};
+    rooms.set(code, room);
+    return room;
+  }
+
+  function searchView(search) {
+    if (!search.room) return [200, {ticket: search.ticket}];
+    return [200, {...view(search.room, search.player), token: search.player.token}];
+  }
+
+  async function handleSearch(data, req) {
+    const now = Date.now();
+    for (const [ticket, search] of searches) {
+      if (!search.room && search.expiry < now ||
+          search.room && (search.room.ended || complete(search.room) || !rooms.has(search.room.code))) {
+        searches.delete(ticket);
       }
-      if (rooms.size >= 300) return [503, {error: 'Gerade sind alle Räume belegt.'}];
+    }
+
+    if (data.action !== 'quick-search') {
+      const search = searches.get(data.ticket);
+      if (!search) return [404, {error: 'Die Suche ist abgelaufen. Starte sie bitte erneut.'}];
+      if (data.action === 'quick-cancel') {
+        searches.delete(data.ticket);
+        if (search.room) {
+          search.room.ended = true;
+          search.room.revision++;
+        }
+        return [200, {canceled: true}];
+      }
+      search.expiry = now + 20_000;
+      return searchView(search);
+    }
+
+    const bearer = req.headers.authorization;
+    if (!bearer?.startsWith('Bearer ') || !supabaseUrl || !supabasePublishableKey?.startsWith('sb_publishable_')) {
+      return [401, {error: 'Melde dich für die Gegnersuche an.'}];
+    }
+    let identity;
+    try {
+      const verified = await fetch(new URL('/auth/v1/user', supabaseUrl), {
+        headers: {apikey: supabasePublishableKey, authorization: bearer},
+        signal: AbortSignal.timeout(4500)
+      });
+      if (verified.status === 401 || verified.status === 403) {
+        return [401, {error: 'Deine Anmeldung ist abgelaufen.'}];
+      }
+      if (!verified.ok) throw new Error('Auth unavailable');
+      identity = await verified.json();
+    } catch {
+      return [503, {error: 'Das Konto konnte gerade nicht geprüft werden.'}];
+    }
+    if (typeof identity.id !== 'string' || !identity.id) return [401, {error: 'Ungültiges Konto.'}];
+
+    const received = Date.now();
+    const existing = [...searches.values()].find(search => search.account === identity.id &&
+      (search.room ? !search.room.ended && !complete(search.room) : search.expiry >= received));
+    if (existing) {
+      existing.expiry = received + 20_000;
+      return searchView(existing);
+    }
+    const opponent = [...searches.values()].find(search => !search.room && search.account !== identity.id &&
+      search.expiry >= received);
+    if (!opponent && searches.size >= 600) return [503, {error: 'Die Warteschlange ist gerade voll.'}];
+    const search = {ticket: randomBytes(24).toString('hex'), account: identity.id, expiry: received + 20_000};
+    if (opponent) {
+      const room = openRoom('medium', {hints: true, enemy: 'none', target: 1});
+      if (!room) return [503, {error: 'Gerade sind alle Räume belegt.'}];
+      room.quick = {ready: new Set(), deadline: received + 20_000};
+      const guest = freshPlayer(randomBytes(24).toString('hex'), 1, room.course);
+      room.players.push(guest);
+      Object.assign(opponent, {room, player: room.players[0]});
+      Object.assign(search, {room, player: guest});
+    }
+    searches.set(search.ticket, search);
+    return searchView(search);
+  }
+
+  async function handle(data, req) {
+    const {action, code, token} = data;
+    if (['quick-search', 'quick-state', 'quick-cancel'].includes(action)) return handleSearch(data, req);
+    if (action === 'create') {
       if (!Object.hasOwn(sizes, data.size)) return [400, {error: 'Ungültige Parkourgröße.'}];
-      let code;
-      do { code = randomBytes(3).toString('hex').toUpperCase(); } while (rooms.has(code));
-      const options = settings(data);
-      const track = freshTrack(data.size, options.enemy);
-      const host = freshPlayer(randomBytes(24).toString('hex'), 0, track.course);
-      const room = {code, size: data.size, ...options, ...track, scores: [0, 0], setup: false,
-        players: [host], lastActive: Date.now(), round: 0, revision: 0, start: null,
-        winner: null, ended: false, patrolTick: -1, stopAt: null, piece: null, patrol: []};
-      rooms.set(code, room);
+      const room = openRoom(data.size, settings(data));
+      if (!room) return [503, {error: 'Gerade sind alle Räume belegt.'}];
+      const host = room.players[0];
       const local = /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '');
       const port = req.socket.localPort;
       const addresses = local ? [...new Set(Object.values(networkInterfaces()).flat()
         .filter(entry => entry.family === 'IPv4' && !entry.internal)
-        .map(entry => 'http://' + entry.address + ':' + port + '/?room=' + code))] : [];
+        .map(entry => 'http://' + entry.address + ':' + port + '/?room=' + room.code))] : [];
       return [200, {...view(room, host), token: host.token, addresses}];
     }
 
@@ -205,7 +287,20 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
       room.ended = true;
       room.revision++;
     }
-    const canConfigure = !room.ended && player.id === 0 && (room.start === null || complete(room));
+    if (room.quick && !room.ended && room.start === null && action === 'state') {
+      if (now > room.quick.deadline) {
+        room.ended = true;
+        room.revision++;
+      } else {
+        room.quick.ready.add(player.id);
+        if (room.quick.ready.size === 2) {
+          room.start = now + 3000;
+          room.round = 1;
+          room.revision++;
+        }
+      }
+    }
+    const canConfigure = !room.quick && !room.ended && player.id === 0 && (room.start === null || complete(room));
     if (canConfigure && action === 'setup') {
       room.setup = true;
       room.revision++;
@@ -300,7 +395,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
         return respond(res, 400, {error: 'Ungültige Anfrage.'});
       }
       if (!data || typeof data !== 'object') return respond(res, 400, {error: 'Ungültige Anfrage.'});
-      return respond(res, ...handle(data, req));
+      return respond(res, ...await handle(data, req));
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return respond(res, 405, {error: 'Methode nicht verfügbar.'});
     const name = path === '/' ? 'index.html' : path.slice(1);

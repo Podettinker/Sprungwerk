@@ -9,6 +9,9 @@ function installVersus(game) {
   const inviteCode = (params.get('room') || '').toUpperCase();
   const invited = params.has('room');
   let session = null;
+  let ticket = null;
+  const quickControls = get('quick-controls');
+  const quickButton = get('quick-search');
   let snapshot = null;
   let busy = false;
   let polling = false;
@@ -31,17 +34,18 @@ function installVersus(game) {
         (data.seriesOver ? ' · Serie beendet' : '')
       : 'Dein Mitspieler kann den Lauf noch beenden.';
     result.classList.toggle('winner', won);
-    get('result-same').hidden = get('result-next').hidden = !(data.host && data.complete && !data.seriesOver);
-    get('result-setup').hidden = !(data.host && data.complete && data.seriesOver);
+    get('result-same').hidden = get('result-next').hidden = data.quick || !(data.host && data.complete && !data.seriesOver);
+    get('result-search').hidden = !data.quick || !data.complete;
+    get('result-setup').hidden = data.quick || !(data.host && data.complete && data.seriesOver);
     if (announcedRound !== data.round) {
       announcedRound = data.round;
       if (!result.open) result.show();
     }
   }
 
-  async function send(action, payload = {}) {
+  async function send(action, payload = {}, token) {
     const response = await fetch('/api/versus', {
-      method: 'POST', headers: {'Content-Type': 'application/json'},
+      method: 'POST', headers: {'Content-Type': 'application/json', ...(token ? {Authorization: 'Bearer ' + token} : {})},
       body: JSON.stringify({action, ...payload}), signal: AbortSignal.timeout(6000)
     });
     const data = await response.json();
@@ -52,7 +56,7 @@ function installVersus(game) {
   function showInvites(data) {
     const box = get('versus-invite');
     box.replaceChildren();
-    if (!data.host || data.opponent) return;
+    if (data.quick || !data.host || data.opponent) return;
     if (location.hostname === '127.0.0.1' && session.addresses.length === 0) {
       box.textContent = 'Der Host hat gerade keine LAN-Adresse. Verbindet beide Geräte mit demselben Netzwerk.';
     }
@@ -101,6 +105,7 @@ function installVersus(game) {
     if (invited) toggle.hidden = false;
     get('versus-create').hidden = true;
     get('versus-join').hidden = true;
+    quickControls.hidden = true;
     for (const id of ['versus-save-setup', 'versus-cancel-setup', 'versus-setup-note']) get(id).hidden = !edit;
     if (edit && change) {
       get('versus-size').value = data.size;
@@ -109,7 +114,7 @@ function installVersus(game) {
       get('versus-enemy').value = data.enemy;
     }
     const start = get('versus-start');
-    const between = data.host && !data.ended && !data.setup && (data.start === null || data.complete);
+    const between = !data.quick && data.host && !data.ended && !data.setup && (data.start === null || data.complete);
     get('versus-room-setup').hidden = !between;
     start.hidden = !between || !data.opponent || data.seriesOver;
     start.textContent = data.start === null ? 'Rennen starten'
@@ -126,23 +131,41 @@ function installVersus(game) {
     }
   }
 
-  async function request(action, payload) {
-    const poll = action === 'state';
+  async function request(action, payload, accessToken) {
+    const poll = action === 'state' || action === 'quick-state';
     if (busy || (poll && polling)) return;
     if (poll) polling = true;
     else busy = true;
     const attempt = generation;
     const sentAt = performance.now();
     try {
-      const data = await send(action, {...session, ...payload});
-      if (attempt !== generation) return;
+      const data = await send(action, {...session, ...payload}, accessToken);
+      if (attempt !== generation) {
+        if (data.ticket) send('quick-cancel', {ticket: data.ticket}).catch(() => {});
+        else if (data.token) send('leave', {code: data.code, token: data.token}).catch(() => {});
+        return;
+      }
+      if (data.ticket) {
+        if (!ticket) timer = setInterval(() => request('quick-state', {ticket}), 500);
+        ticket = data.ticket;
+        quickButton.textContent = 'Suche abbrechen';
+        get('versus-setup').hidden = true;
+        message.textContent = 'Gegner wird gesucht …';
+        return;
+      }
       if (data.token) {
+        clearInterval(timer);
+        ticket = null;
         session = {code: data.code, token: data.token, addresses: data.addresses || []};
         timer = setInterval(() => request('state'), 150);
       }
       receive(data, sentAt, payload?.focus);
     } catch (error) {
       if (attempt === generation) {
+        if (ticket) {
+          stop();
+          open();
+        }
         if (session) message.dataset.offline = 'true';
         message.textContent = session
           ? 'Verbindung unterbrochen. Versuche, den Raum wieder zu erreichen …'
@@ -162,6 +185,8 @@ function installVersus(game) {
     polling = false;
     clearInterval(timer);
     if (session) send('leave', session).catch(() => {});
+    if (ticket) send('quick-cancel', {ticket}).catch(() => {});
+    ticket = null;
     session = null;
     snapshot = null;
     announcedRound = null;
@@ -175,6 +200,8 @@ function installVersus(game) {
     get('versus-title').textContent = invited ? 'Rennen beitreten' : 'VERSUS · LIVE-RENNEN';
     get('versus-host-settings').hidden = invited;
     get('versus-setup').hidden = false;
+    quickControls.hidden = invited || !window.sprungwerkAccount;
+    quickButton.textContent = 'Gegner suchen';
     get('versus-create').hidden = false;
     get('versus-join').hidden = false;
     get('versus-score').hidden = true;
@@ -214,6 +241,32 @@ function installVersus(game) {
     size: get('versus-size').value, hints: get('versus-hints').checked,
     target: Number(get('versus-target').value), enemy: get('versus-enemy').value
   });
+  async function findOpponent() {
+    if (ticket) {
+      stop();
+      open();
+      return;
+    }
+    const attempt = generation;
+    const token = await window.sprungwerkAccount?.accessToken();
+    if (attempt !== generation || panel.hidden) return;
+    if (!token) {
+      window.sprungwerkAccount?.open();
+      message.textContent = 'Melde dich für die Gegnersuche an.';
+      return;
+    }
+    await request('quick-search', {}, token);
+  }
+
+  window.addEventListener('sprungwerk-account-ready', () => {
+    if (!panel.hidden && !invited && !session) quickControls.hidden = false;
+  });
+  quickButton.addEventListener('click', findOpponent);
+  get('result-search').addEventListener('click', () => {
+    stop();
+    open();
+    findOpponent();
+  });
   get('versus-create').addEventListener('click', () => request('create', settings()));
   get('versus-room-setup').addEventListener('click', () => request('setup'));
   get('versus-save-setup').addEventListener('click', () => request('save-setup', settings()));
@@ -231,6 +284,7 @@ function installVersus(game) {
     if (snapshot && window.confirm('Diesen Lauf aufgeben?')) request('give-up', {round: snapshot.round});
   });
   window.addEventListener('pagehide', () => {
+    if (ticket) navigator.sendBeacon('/api/versus', JSON.stringify({action: 'quick-cancel', ticket}));
     if (session) navigator.sendBeacon('/api/versus', JSON.stringify({action: 'leave', ...session}));
   });
 

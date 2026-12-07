@@ -215,3 +215,5 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #account-profile, #account-login { margin-top: 12px; }
 #account-identity { overflow-wrap: anywhere; }
 #account-logout { margin-top: 12px; }
+#quick-controls:not([hidden]) { margin-bottom: 10px; }
+#quick-search { color: var(--lime); }

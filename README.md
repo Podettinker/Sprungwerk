@@ -6,4 +6,4 @@
 4. Richte für Anmeldelinks an externe Spieler einen eigenen SMTP-Dienst in Supabase ein. Supabase beschränkt den Standard-Mailversand auf Adressen des Projektteams. https://supabase.com/docs/guides/auth/auth-smtp
 5. Öffne die Render-Adresse in zwei Browsern. Erstelle in einem Browser einen Versus-Raum und teste im anderen den Beitrittslink. Prüfe danach die E-Mail-Anmeldung mit zwei erlaubten Adressen.
 
-Der kostenlose Render-Dienst kann bei Inaktivität einschlafen. Laufende Versus-Räume liegen im Arbeitsspeicher und gehen beim Neustart des Servers verloren. Anzeigenamen speichert Supabase im Konto. Quick Pairing, Ratings und öffentliche Ranglisten sind für einen späteren Schritt vorgesehen.
+Der kostenlose Render-Dienst kann bei Inaktivität einschlafen. Laufende Versus-Räume liegen im Arbeitsspeicher und gehen beim Neustart des Servers verloren. Anzeigenamen speichert Supabase im Konto. Quick Pairing verwendet einen gemeinsamen mittleren Parkour mit Zughinweisen. Ratings und öffentliche Ranglisten sind für einen späteren Schritt vorgesehen.

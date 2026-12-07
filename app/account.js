@@ -58,6 +58,14 @@
     return;
   }
 
+  window.sprungwerkAccount = {
+    async accessToken() {
+      const {data} = await client.auth.getSession();
+      return data.session?.access_token ?? null;
+    },
+    open() { if (!dialog.open) dialog.showModal(); }
+  };
+  window.dispatchEvent(new Event('sprungwerk-account-ready'));
   for (const trigger of triggers) {
     trigger.hidden = false;
     trigger.addEventListener('click', () => {
