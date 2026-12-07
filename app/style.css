@@ -232,7 +232,6 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #hints-toggle { display: flex; flex-wrap: nowrap; align-items: center; white-space: nowrap; text-align: left; }
 #hints-toggle span:last-child { margin-left: auto; }
 #daily-actions:not([hidden]) { display: grid; gap: 6px; margin-bottom: 8px; }
-#solo-countdown:not([hidden]) { color: var(--lime); font-weight: 750; margin: 8px 0; }
 #daily-board-dialog { width: min(475px, calc(100vw - 32px)); padding: 18px; border: 1px solid #75946a; border-radius: 14px; background: #1b2b20; color: var(--ink); }
 #daily-board-dialog::backdrop { background: #111911d9; }
 #daily-board-players li { padding: 6px; }
@@ -249,7 +248,6 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 .mode-setup h2 { font-size: 1.12rem; margin: 0 0 12px; }
 .mode-setup p { color: var(--muted); margin: 0 0 12px; }
 .mode-setup label { display: flex; align-items: center; gap: 7px; }
-#versus-message.counting-down { color: var(--lime); font-size: clamp(1.25rem, 5vw, 2rem); font-weight: 800; }
 #hints-toggle { white-space: normal; }
 #hints-toggle span:first-child { min-width: 0; }
 #hints-toggle span:last-child { flex: none; }
@@ -280,7 +278,6 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
   .solo-live #time { font-size: 1.5rem; }
   .solo-live .clock .stats { order: 2; flex-basis: 100%; justify-content: flex-start; margin: 0; }
   .solo-live .clock button { width: auto; margin-inline-start: auto; }
-  .solo-live .clock #solo-countdown { margin: 0; font-size: .85rem; }
   .solo-live .arena-head h2, .solo-live .course-controls label { display: none; }
   .solo-live .course-controls { gap: 5px; }
   .solo-live .course-controls .secondary, .solo-live .clock .secondary { padding: 5px 8px; }
@@ -288,3 +285,21 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
   .solo-live .top .records { display: none; }
   .solo-live .board { width: min(96%, calc(max(210px, 100dvh - 285px) * var(--columns) / var(--rows))); }
 }
+
+#solo-map-form { margin-top: 12px; }
+#solo-map-id { font: inherit; max-width: 100%; padding: 7px; color: var(--ink); background: var(--bg); border: 1px solid #75946a; border-radius: 6px; }
+#solo-map-link { color: var(--lime); }
+.board-frame { position: relative; }
+#board-countdown {
+  position: absolute; z-index: 4; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  display: grid; place-items: center; margin: 0; width: 1.65em; aspect-ratio: 1;
+  pointer-events: none; border: 1px solid #9cbe63; border-radius: 50%; background: #172519ed;
+  color: var(--lime); box-shadow: 0 8px 30px #0009; font-size: clamp(2.5rem, 11vw, 5rem); font-weight: 850;
+  font-variant-numeric: tabular-nums;
+}
+#board-countdown[hidden] { display: none; }
+#daily-board-inline { margin: 8px; }
+#daily-board-inline :is(p, ol) { margin: 0; }
+#daily-board-inline ol { padding-inline-start: 1.5em; }
+#daily-board-inline li { padding: 4px; }
+#daily-board-inline time { margin-inline-start: 10px; color: var(--lime); }

@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.4.0">
-<script src="qrcode.js?v=3.4.0" defer></script>
-<script src="supabase.js?v=3.4.0" defer></script>
-<script src="account.js?v=3.4.0" defer></script>
-<script src="versus.js?v=3.4.0" defer></script>
-<script src="spiel.js?v=3.4.0" defer></script>
+<link rel="stylesheet" href="style.css?v=3.5.0">
+<script src="qrcode.js?v=3.5.0" defer></script>
+<script src="supabase.js?v=3.5.0" defer></script>
+<script src="account.js?v=3.5.0" defer></script>
+<script src="versus.js?v=3.5.0" defer></script>
+<script src="spiel.js?v=3.5.0" defer></script>
 </head>
 <body>
 <header class="top">
@@ -41,6 +41,11 @@
       <select id="solo-size"></select>
       <label><input id="solo-hints" type="checkbox"> Show legal moves</label>
       <button class="secondary">Start course</button>
+    </form>
+    <form id="solo-map-form" class="versus-actions">
+      <label for="solo-map-id">Map ID</label>
+      <input id="solo-map-id" placeholder="v1-medium-42" required maxlength="24" autocomplete="off" spellcheck="false">
+      <button class="secondary">Load map</button>
     </form>
   </section>
   <section id="daily-setup" class="panel mode-setup" aria-labelledby="daily-title" hidden>
@@ -125,6 +130,7 @@
     <section class="arena" aria-label="Course">
       <div class="arena-head"><h2 id="course"></h2><div class="course-controls">
         <span id="level"></span>
+        <a id="solo-map-link" hidden></a>
         <label for="size">Size</label>
         <select id="size" aria-label="Course size">
           <option value="small">Small · 5 × 7</option>
@@ -134,15 +140,22 @@
         </select>
         <button id="new" class="secondary" hidden>Next course →</button>
       </div></div>
-      <div class="board-frame"><div class="board" id="board" aria-label="Board"></div></div>
+      <div class="board-frame">
+        <div class="board" id="board" aria-label="Board"></div>
+        <p id="board-countdown" role="status" hidden></p>
+      </div>
       <div class="legend"><span><i class="start"></i> Start</span><span id="hint-key"><i class="possible"></i> Legal move</span><span><b class="pawn-glyph pawn-key" aria-hidden="true"></b> Pawn</span><span><i class="fragile"></i> Single-use</span><span id="opponent-key" hidden><i class="opponent"></i> Opponent</span><span><i class="goal"></i> Finish</span></div>
+      <section id="daily-board-inline" class="panel" aria-labelledby="daily-board-inline-title" hidden>
+        <h2 id="daily-board-inline-title">Daily leaderboard</h2>
+        <p id="daily-board-inline-status" role="status"></p>
+        <ol id="daily-board-inline-players"></ol>
+      </section>
     </section>
     <aside>
       <section class="panel clock">
         <h2>TIME</h2>
         <div id="time">00:00.00</div>
         <div class="stats"><span id="moves">0 jumps</span><span id="pawns"></span><span id="best"></span></div>
-        <p id="solo-countdown" role="status" hidden></p>
         <button id="restart" class="secondary">↻ Restart</button>
       </section>
       <section class="panel" id="medal-panel">

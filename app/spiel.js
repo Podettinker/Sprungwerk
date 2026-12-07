@@ -212,10 +212,22 @@ if (typeof document !== 'undefined') {
   const hintsToggle = get('hints-toggle');
   const medalTimes = (limits, hints) => limits.map((seconds, index) => seconds + (hints ? 0 : index + 2));
   levels.medium ??= savedLevel;
-  const soloCourseCount = 24;
+  const maxSoloSeed = 0xffffffff;
   const countdownMs = 3000;
-  const wrapLevel = number => (number - 1) % soloCourseCount + 1;
-  const currentLevel = () => Number.isSafeInteger(levels[sizeName]) && levels[sizeName] > 0 ? wrapLevel(levels[sizeName]) : 1;
+  const currentLevel = () => {
+    const saved = levels[sizeName];
+    return Number.isInteger(saved) && saved > 0 && saved <= maxSoloSeed ? saved : 1;
+  };
+  const mapInput = get('solo-map-id');
+  const mapLink = get('solo-map-link');
+  const boardCountdown = get('board-countdown');
+  const dailyBoard = get('daily-board-inline');
+  const mapId = (size, seed) => 'v1-' + size + '-' + seed;
+  function parseMapId(value) {
+    const match = /^v1-(small|medium|large|extra)-([1-9][0-9]{0,9})$/i.exec(value.trim());
+    if (!match || Number(match[2]) > maxSoloSeed) return null;
+    return {size: match[1].toLowerCase(), seed: Number(match[2])};
+  }
   const runResult = get('run-result');
   const dailyResult = get('run-result-daily');
   let level = currentLevel();
@@ -361,11 +373,20 @@ if (typeof document !== 'undefined') {
   async function saveDaily(run, route, generation) {
     try {
       const result = await dailyRequest('daily-finish', {ticket: run.ticket, moves: route});
-      if (generation === runGeneration) dailyResult.textContent = 'Ranked time ' + format(result.timeMs) +
-        ' · Daily best ' + format(result.best);
+      if (generation === runGeneration) {
+        dailyResult.textContent = 'Ranked time ' + format(result.timeMs) + ' · Daily best ' + format(result.best);
+        void loadDailyLeaderboard('daily-board-inline', run.day.id);
+      }
     } catch (error) {
       if (generation === runGeneration) dailyResult.textContent = error.message;
     }
+  }
+
+  function paintCountdown(remaining) {
+    boardCountdown.hidden = remaining <= 0;
+    if (remaining <= 0) return;
+    const seconds = String(Math.ceil(remaining / 1000));
+    if (boardCountdown.textContent !== seconds) boardCountdown.textContent = seconds;
   }
 
   function tick(now) {
@@ -374,10 +395,9 @@ if (typeof document !== 'undefined') {
     } else {
       elapsed = Math.max(0, now - started);
       if (countdown) {
-        if (now < started) get('solo-countdown').textContent = 'Start in ' + Math.ceil((started - now) / 1000) + ' …';
-        else {
+        paintCountdown(started - now);
+        if (now >= started) {
           countdown = false;
-          get('solo-countdown').hidden = true;
           render(false);
         }
       }
@@ -390,12 +410,17 @@ if (typeof document !== 'undefined') {
 
   function tickRace(now) {
     const clock = now + raceOffset;
-    const ready = !race.setup && race.start !== null && clock >= race.start;
+    const showBoard = !race.setup && race.start !== null && (!race.ended || clock >= race.start);
+    const ready = showBoard && clock >= race.start;
+    const layout = get('game-layout');
+    if (layout.hidden === showBoard) {
+      layout.hidden = !showBoard;
+      document.body.classList.toggle('versus-live', showBoard);
+      if (showBoard) window.scrollTo(0, 0);
+    }
+    paintCountdown(showBoard && !race.ended ? race.start - clock : 0);
     if (ready !== raceReady) {
       raceReady = ready;
-      get('game-layout').hidden = !ready;
-      document.body.classList.toggle('versus-live', ready);
-      if (ready) window.scrollTo(0, 0);
       render(false);
     }
     const result = race.winner === null ? ''
@@ -405,7 +430,7 @@ if (typeof document !== 'undefined') {
     else if (!race.opponent) text += 'Waiting for the other player.';
     else if (race.quick && race.start === null) text += 'Opponent found. Getting ready…';
     else if (race.start === null) text += race.host ? 'Both players are ready.' : 'Waiting for the host to start.';
-    else if (!ready) text += 'Start in ' + Math.max(1, Math.ceil((race.start - clock) / 1000)) + ' …';
+    else if (!ready) text += 'Get ready';
     else if (result) {
       text += race.player.gaveUp ? 'You forfeited.' : result;
       if (race.player.finishedAt !== null) text += ' · Your time ' + format(race.player.finishedAt - race.start);
@@ -419,9 +444,9 @@ if (typeof document !== 'undefined') {
     if (ready && hitAtMove === race.player.moves && !race.player.gaveUp && !race.ended) text += ' · A red piece caught you!';
     if (race.ended) text = 'The room was closed. Open Versus to start another race.';
     const message = get('versus-message');
-    message.classList.toggle('counting-down', race.start !== null && !ready && !race.setup && !race.ended);
     if (!message.dataset.offline && message.textContent !== text) message.textContent = text;
-    get('versus-clock').hidden = !ready;
+    get('versus-clock').hidden = !showBoard;
+    if (showBoard && !ready) get('versus-clock').textContent = '00:00.00';
     const canPlay = ready && !race.ended && !race.complete && race.player.finishedAt === null && !race.player.gaveUp;
     get('versus-give-up').hidden = !canPlay;
     get('versus-restart').hidden = !canPlay;
@@ -434,7 +459,15 @@ if (typeof document !== 'undefined') {
   function render(focusCell) {
     const hints = versus ? race.hints : soloHintsEnabled();
     get('course').textContent = versus ? 'Live race' : daily ? 'Daily race' : names[(level - 1) % names.length];
-    get('level').textContent = versus ? '' : daily ? daily.label : 'Course ' + level + ' / ' + soloCourseCount;
+    get('level').textContent = versus ? '' : daily ? daily.label : 'Course ' + level;
+    mapLink.hidden = versus || Boolean(daily);
+    if (!mapLink.hidden) {
+      const id = mapId(sizeName, level);
+      mapLink.textContent = id;
+      mapLink.href = '?map=' + id;
+      mapLink.setAttribute('aria-label', 'Open map ' + id);
+    }
+    get('new').disabled = level >= maxSoloSeed;
     get('size').disabled = versus || Boolean(daily);
     get('size').hidden = Boolean(daily);
     get('new').hidden = versus || Boolean(daily);
@@ -566,7 +599,7 @@ if (typeof document !== 'undefined') {
         (medal ? ' · ' + medal : ' · Outside the bronze time') + comparison;
       get('run-result-title').textContent = daily ? 'Daily race complete!' : 'Course complete!';
       get('run-result-stats').textContent = format(elapsed) + ' · ' + moves + (moves === 1 ? ' jump' : ' jumps') + (medal ? ' · ' + medal : ' · No medal');
-      get('run-next').hidden = Boolean(daily);
+      get('run-next').hidden = Boolean(daily) || level >= maxSoloSeed;
       dailyResult.hidden = !dailyRun;
       dailyResult.textContent = dailyRun ? 'Saving your time…' : '';
       if (!runResult.open) runResult.show();
@@ -582,8 +615,8 @@ if (typeof document !== 'undefined') {
     document.body.classList.toggle('solo-live', startClock);
     dailyRun = officialRun;
     countdown = startClock && delay > 0;
-    get('solo-countdown').hidden = !countdown;
-    get('solo-countdown').textContent = countdown ? 'Start in ' + Math.ceil(delay / 1000) + ' …' : '';
+    paintCountdown(countdown ? delay : 0);
+    dailyBoard.hidden = !(daily && officialRun);
     course = daily ? makeCourse(daily.seed, 'large', true) : makeCourse(level, sizeName, true);
     soloEnemy = null;
     soloPatrol = [];
@@ -661,6 +694,7 @@ if (typeof document !== 'undefined') {
       get('game-layout').hidden = false;
       get('daily-setup').hidden = true;
       reset(true, delay, data);
+      void loadDailyLeaderboard('daily-board-inline', data.day.id);
       window.scrollTo(0, 0);
     } catch (error) {
       if (generation === runGeneration) {
@@ -674,17 +708,28 @@ if (typeof document !== 'undefined') {
       get('run-retry').disabled = false;
     }
   }
-  get('daily-board-open').addEventListener('click', async () => {
+  const dailyBoardRequests = new Map();
+  get('daily-board-open').addEventListener('click', () => {
     const dialog = get('daily-board-dialog');
-    const status = get('daily-board-status');
-    const list = get('daily-board-players');
+    if (!dialog.open) dialog.showModal();
+    void loadDailyLeaderboard('daily-board');
+  });
+  async function loadDailyLeaderboard(prefix, dayId) {
+    const request = Symbol();
+    dailyBoardRequests.set(prefix, request);
+    const status = get(prefix + '-status');
+    const list = get(prefix + '-players');
     list.replaceChildren();
     status.textContent = 'Loading daily leaderboard…';
-    if (!dialog.open) dialog.showModal();
     try {
       const response = await fetch('/api/daily-leaderboard', {signal: AbortSignal.timeout(6000)});
       const data = await response.json();
       if (!response.ok) throw new Error(data.error);
+      if (dailyBoardRequests.get(prefix) !== request) return;
+      if (dayId && data.day.id !== dayId) {
+        status.textContent = 'A new daily race is available.';
+        return;
+      }
       status.textContent = data.players.length ? data.day.label : 'No ranked times yet for ' + data.day.label + '.';
       for (const player of data.players) {
         const row = document.createElement('li');
@@ -694,11 +739,12 @@ if (typeof document !== 'undefined') {
         list.append(row);
       }
     } catch (error) {
-      status.textContent = error.message;
+      if (dailyBoardRequests.get(prefix) === request) status.textContent = error.message;
     }
-  });
+  }
   get('new').addEventListener('click', () => {
-    level = wrapLevel(level + 1);
+    if (level >= maxSoloSeed) return;
+    level++;
     levels[sizeName] = level;
     write('sprungwerk.levels', levels);
     reset();
@@ -757,17 +803,32 @@ if (typeof document !== 'undefined') {
   get('daily-toggle').addEventListener('click', () => {if (currentMode !== 'daily' || get('daily-setup').hidden) showSetup('daily');});
   get('solo-start-form').addEventListener('submit', event => {
     event.preventDefault();
-    sizeName = soloSize.value;
+    startSolo(soloSize.value);
+  });
+  mapInput.addEventListener('input', () => mapInput.setCustomValidity(''));
+  get('solo-map-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const map = parseMapId(mapInput.value);
+    if (!map) {
+      mapInput.setCustomValidity('Enter a valid map ID, such as v1-medium-42.');
+      mapInput.reportValidity();
+      return;
+    }
+    startSolo(map.size, map.seed);
+  });
+
+  function startSolo(size, seed) {
+    sizeName = size;
     sizePicker.value = sizeName;
     showHints = soloHints.checked;
-    level = currentLevel();
+    level = seed ?? currentLevel();
     write('sprungwerk.size', sizeName);
     write('sprungwerk.moveHints', showHints);
     get('solo-setup').hidden = true;
     get('game-layout').hidden = false;
     reset();
     window.scrollTo(0, 0);
-  });
+  }
 
   reset(false);
   versusController = installVersus({
@@ -779,7 +840,8 @@ if (typeof document !== 'undefined') {
       daily = null;
       runGeneration++;
       dailyRun = null;
-      get('solo-countdown').hidden = true;
+      paintCountdown(0);
+      dailyBoard.hidden = true;
       race = null;
       raceReady = false;
       enemyMarker.hidden = true;
@@ -842,7 +904,7 @@ if (typeof document !== 'undefined') {
       score.hidden = false;
       const handicap = data.handicaps?.some(Boolean) ? ' · Extra pieces ' + data.handicaps[data.player.id] + ':' + data.handicaps[1 - data.player.id] : '';
       const scoreText = 'You ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] +
-        ' Gegner · First to ' + data.target + (Number.isInteger(data.player.elo) ? ' · You: ' + data.player.elo + ' Elo' : '') + handicap;
+        ' Opponent · First to ' + data.target + (Number.isInteger(data.player.elo) ? ' · You: ' + data.player.elo + ' Elo' : '') + handicap;
       if (score.textContent !== scoreText) score.textContent = scoreText;
       placeEnemy(data.setup || data.ended ? null : data.enemyCell, data.piece);
       placeExtraFigures(data.setup || data.ended ? [] : data.extraFigures || []);
@@ -856,5 +918,9 @@ if (typeof document !== 'undefined') {
     }
   });
 
-  if (!versus) showSetup('solo');
+  if (!versus) {
+    showSetup('solo');
+    const sharedMap = parseMapId(new URLSearchParams(location.search).get('map') || '');
+    if (sharedMap) mapInput.value = mapId(sharedMap.size, sharedMap.seed);
+  }
 }
