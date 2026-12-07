@@ -292,7 +292,7 @@ if (typeof document !== 'undefined') {
   }
 
   function updateTime() {
-    const time = format(elapsed);
+    const time = !versus && finishPending ? '—' : format(elapsed);
     get('time').textContent = time;
     if (versus) get('versus-clock').textContent = time;
   }
@@ -384,17 +384,6 @@ if (typeof document !== 'undefined') {
     return result;
   }
 
-  async function saveSolo(run, route, generation) {
-    try {
-      const result = await dailyRequest('solo-finish', {ticket: run.ticket, moves: route});
-      if (generation !== runGeneration) return;
-      dailyResult.textContent = 'Ranked time ' + format(result.timeMs) + ' · Map best ' + format(result.best);
-      if (soloBoard.open) void loadSoloLeaderboard();
-    } catch (error) {
-      if (generation === runGeneration) dailyResult.textContent = error.message;
-    }
-  }
-
   async function loadSoloLeaderboard() {
     const attempt = ++soloBoardRequest;
     const id = mapId(sizeName, level);
@@ -421,16 +410,39 @@ if (typeof document !== 'undefined') {
     if (soloBoard.open && !soloBoard.hidden) void loadSoloLeaderboard();
   });
 
-  async function saveDaily(run, route, generation) {
-    try {
-      const result = await dailyRequest('daily-finish', {ticket: run.ticket, moves: route});
-      if (generation === runGeneration) {
-        dailyResult.textContent = 'Ranked time ' + format(result.timeMs) + ' · Daily best ' + format(result.best);
-        void loadDailyLeaderboard('daily-board-inline', run.day.id);
-      }
-    } catch (error) {
-      if (generation === runGeneration) dailyResult.textContent = error.message;
+  let finishPending = false;
+  let rankedBest = null;
+
+  function showFinishedTime(id, comparison = '') {
+    medal = medalLimits().find(entry => elapsed <= entry.seconds * 1000)?.name;
+    if (records[id] == null || elapsed < records[id]) {
+      records[id] = elapsed;
+      write(recordsKey, records);
     }
+    get('status').textContent = 'Finished in ' + format(elapsed) +
+      (medal ? ' · ' + medal : ' · Outside the bronze time') + comparison;
+    get('run-result-stats').textContent = format(elapsed) + ' · ' + jumpsLabel() + ' · ' + (medal || 'No medal');
+  }
+
+  const jumpsLabel = () => moves + (moves === 1 ? ' jump' : ' jumps');
+
+  async function saveTimedRun(run, route, generation, id) {
+    const isDaily = Boolean(run.day);
+    try {
+      const result = await dailyRequest(isDaily ? 'daily-finish' : 'solo-finish', {ticket: run.ticket, moves: route});
+      if (generation !== runGeneration) return;
+      elapsed = result.timeMs;
+      rankedBest = result.best;
+      dailyResult.textContent = 'Time saved to the leaderboard.';
+      if (isDaily) void loadDailyLeaderboard('daily-board-inline', run.day.id);
+      else if (soloBoard.open) void loadSoloLeaderboard();
+    } catch (error) {
+      if (generation !== runGeneration) return;
+      dailyResult.textContent = 'Local time only. ' + error.message;
+    }
+    finishPending = false;
+    showFinishedTime(id);
+    render(false);
   }
 
   function paintCountdown(remaining) {
@@ -532,9 +544,11 @@ if (typeof document !== 'undefined') {
     get('ghost-panel').hidden = versus;
     get('moves').textContent = moves + (moves === 1 ? ' jump' : ' jumps');
     get('pawns').textContent = (course.pawns.size - remainingPawns.size) + '/' + course.pawns.size + ' pawns';
-    const best = records[recordId()];
-    get('best').hidden = versus;
-    get('best').textContent = best == null ? 'Personal best —' : 'Personal best ' + format(best);
+    const ranked = Boolean(dailyRun || soloRun);
+    const best = ranked ? rankedBest : records[recordId()];
+    get('best').hidden = versus || (ranked && best == null);
+    get('best').textContent = best == null ? 'Personal best —' :
+      (ranked ? 'Ranked best ' : 'Personal best ') + format(best);
     const awards = Object.entries(records).filter(([id, ms]) => {
       const size = id.split(':')[0];
       return ms <= medalTimes(sizes[size].limits, id.endsWith(':guided'))[2] * 1000;
@@ -630,11 +644,8 @@ if (typeof document !== 'undefined') {
     if (position === course.goal && remainingPawns.size === 0) {
       cancelAnimationFrame(frame);
       finished = true;
-      medal = medalLimits().find(entry => elapsed <= entry.seconds * 1000)?.name;
-      if (records[recordId()] == null || elapsed < records[recordId()]) {
-        records[recordId()] = elapsed;
-        write(recordsKey, records);
-      }
+      const id = recordId();
+      const officialRun = dailyRun || soloRun;
       const reference = ghostRun?.at(-1).at;
       let comparison = '';
       if (reference !== undefined && ghostToggle.checked) {
@@ -644,19 +655,23 @@ if (typeof document !== 'undefined') {
             (difference < 0 ? 'ahead of' : 'behind') + ' your ghost';
       }
       if (reference === undefined || elapsed < reference) {
-        ghosts[recordId()] = recording;
+        ghosts[id] = recording;
         write(ghostsKey, ghosts);
       }
-      get('status').textContent = 'Finished in ' + format(elapsed) +
-        (medal ? ' · ' + medal : ' · Outside the bronze time') + comparison;
       get('run-result-title').textContent = daily ? 'Daily race complete!' : 'Course complete!';
-      get('run-result-stats').textContent = format(elapsed) + ' · ' + moves + (moves === 1 ? ' jump' : ' jumps') + (medal ? ' · ' + medal : ' · No medal');
       get('run-next').hidden = Boolean(daily) || level >= maxSoloSeed;
-      dailyResult.hidden = !(dailyRun || soloRun);
-      dailyResult.textContent = dailyResult.hidden ? '' : 'Saving your time…';
+      dailyResult.hidden = !officialRun;
+      if (officialRun) {
+        finishPending = true;
+        get('status').textContent = '';
+        get('run-result-stats').textContent = jumpsLabel();
+        dailyResult.textContent = 'Saving your time…';
+        const route = dailyRun ? recording.slice(1).map(move => move.cell) : soloMoves;
+        void saveTimedRun(officialRun, route, runGeneration, id);
+      } else {
+        showFinishedTime(id, comparison);
+      }
       if (!runResult.open) runResult.show();
-      if (soloRun) void saveSolo(soloRun, soloMoves, runGeneration);
-      if (dailyRun) void saveDaily(dailyRun, recording.slice(1).map(move => move.cell), runGeneration);
     }
     render(fromKeyboard && !finished);
   }
@@ -666,6 +681,8 @@ if (typeof document !== 'undefined') {
     runGeneration++;
     if (runResult.open) runResult.close();
     document.body.classList.toggle('solo-live', startClock);
+    finishPending = false;
+    rankedBest = null;
     dailyRun = daily ? officialRun : null;
     soloRun = daily ? null : officialRun;
     soloMoves = [];
