@@ -233,7 +233,7 @@ if (typeof document !== 'undefined') {
   let hitAtMove = null;
   let raceOffset = 0;
   let raceReady = false;
-  let versusMove;
+  let versusController;
   const recordId = () => {
     const track = daily ? 'large:daily:' + daily.id : sizeName + ':' + level;
     return track + (soloEnemy ? ':' + soloEnemy : '') + (soloHintsEnabled() ? ':guided' : ':plain');
@@ -374,7 +374,7 @@ if (typeof document !== 'undefined') {
     }
     const result = race.winner === null ? ''
       : race.winner === race.player.id ? 'Du hast gewonnen!' : 'Dein Mitspieler hat gewonnen.';
-    let text = 'Raum ' + race.code + ' · ';
+    let text = '';
     if (race.setup) text += race.host ? 'Raumeinstellungen bearbeiten.' : 'Der Host bearbeitet das Raum-Setup.';
     else if (!race.opponent) text += 'Warte auf den zweiten Spieler.';
     else if (race.quick && race.start === null) text += 'Gegner gefunden. Der Start wird vorbereitet …';
@@ -393,6 +393,7 @@ if (typeof document !== 'undefined') {
     if (ready && hitAtMove === race.player.moves && !race.player.gaveUp && !race.ended) text += ' · Rote Figur hat dich erwischt!';
     if (race.ended) text = 'Der Raum wurde verlassen. Öffne Versus erneut für ein neues Rennen.';
     const message = get('versus-message');
+    message.classList.toggle('counting-down', race.start !== null && !ready && !race.setup && !race.ended);
     if (!message.dataset.offline && message.textContent !== text) message.textContent = text;
     get('versus-clock').hidden = !ready;
     get('versus-give-up').hidden = !ready || race.ended || race.complete || race.player.finishedAt !== null || race.player.gaveUp;
@@ -405,8 +406,7 @@ if (typeof document !== 'undefined') {
   function render(focusCell) {
     const hints = versus ? race.hints : soloHintsEnabled();
     get('course').textContent = versus ? 'Live-Rennen' : daily ? 'Tagesrennen' : names[(level - 1) % names.length];
-    get('level').textContent = versus ? 'Raum ' + race.code : daily ? daily.label : 'Parkour ' + numberOf(level);
-    get('daily-toggle').textContent = daily ? 'Zurück zum Parkour' : 'Tagesrennen';
+    get('level').textContent = versus ? '' : daily ? daily.label : 'Parkour ' + numberOf(level);
     get('size').disabled = versus || Boolean(daily);
     get('new').hidden = versus || Boolean(daily);
     hintsToggle.disabled = Boolean(dailyRun) && !versus;
@@ -415,7 +415,6 @@ if (typeof document !== 'undefined') {
     get('hint-key').hidden = !hints;
     get('opponent-key').hidden = !versus;
     get('restart').hidden = versus;
-    get('daily-actions').hidden = versus || !daily;
     get('medal-panel').hidden = versus;
     get('ghost-panel').hidden = versus;
     get('moves').textContent = moves + (moves === 1 ? ' Zug' : ' Züge');
@@ -499,7 +498,7 @@ if (typeof document !== 'undefined') {
     if (!versus && (countdown || advanceSoloEnemy(performance.now()))) return;
     if (finished || !available.has(cell) || !neighbors(position, course).includes(cell)) return;
     if (versus) {
-      if (raceReady) versusMove(cell, fromKeyboard);
+      if (raceReady) versusController.move(cell, fromKeyboard);
       return;
     }
     if (course.fragile.has(position)) available.delete(position);
@@ -594,11 +593,6 @@ if (typeof document !== 'undefined') {
     level = currentLevel();
     reset();
   });
-  get('daily-toggle').addEventListener('click', () => {
-    daily = daily ? null : dailyChallenge();
-    sizePicker.value = daily ? 'large' : sizeName;
-    reset();
-  });
   get('restart').addEventListener('click', () => reset(true, 3000));
   get('daily-ranked').addEventListener('click', async event => {
     const button = event.currentTarget;
@@ -614,6 +608,8 @@ if (typeof document !== 'undefined') {
       const data = await dailyRequest('daily-start', {}, token);
       if (generation !== runGeneration || !daily || versus) return;
       daily = data.day;
+      get('daily-date').textContent = daily.label;
+      get('game-layout').hidden = false;
       reset(true, 0, data);
     } catch (error) {
       if (generation === runGeneration) get('status').textContent = error.message;
@@ -656,10 +652,67 @@ if (typeof document !== 'undefined') {
       get('download').hidden = !response.ok;
     }).catch(() => {});
   }
+  const soloSize = get('solo-size');
+  const soloHints = get('solo-hints');
+  soloSize.replaceChildren(...[...sizePicker.options].map(option => option.cloneNode(true)));
+  let currentMode = null;
+  let nextMode = null;
+
+  function selectNavigation(mode) {
+    currentMode = mode;
+    const modes = {solo: 'solo-nav', versus: 'versus-toggle', daily: 'daily-toggle'};
+    for (const [name, id] of Object.entries(modes)) {
+      if (name === mode) get(id).setAttribute('aria-current', 'page');
+      else get(id).removeAttribute('aria-current');
+    }
+    get('solo-setup').hidden = mode !== 'solo';
+    get('daily-setup').hidden = mode !== 'daily';
+  }
+
+  function showSetup(mode) {
+    if (versus) {
+      nextMode = mode;
+      if (!versusController.leave()) nextMode = null;
+      return;
+    }
+    selectNavigation(mode);
+    daily = mode === 'daily' ? dailyChallenge() : null;
+    get('daily-date').textContent = daily ? daily.label : '';
+    soloSize.value = sizeName;
+    soloHints.checked = showHints;
+    sizePicker.value = daily ? 'large' : sizeName;
+    get('game-layout').hidden = true;
+    reset(false);
+    get('new').hidden = true;
+  }
+
+  get('solo-nav').addEventListener('click', () => {if (currentMode !== 'solo' || get('solo-setup').hidden) showSetup('solo');});
+  get('daily-toggle').addEventListener('click', () => {if (currentMode !== 'daily') showSetup('daily');});
+  get('solo-start-form').addEventListener('submit', event => {
+    event.preventDefault();
+    sizeName = soloSize.value;
+    sizePicker.value = sizeName;
+    showHints = soloHints.checked;
+    level = currentLevel();
+    write('sprungwerk.size', sizeName);
+    write('sprungwerk.moveHints', showHints);
+    get('solo-setup').hidden = true;
+    get('game-layout').hidden = false;
+    reset();
+  });
+  get('daily-practice').addEventListener('click', () => {
+    daily = dailyChallenge();
+    get('daily-date').textContent = daily.label;
+    get('game-layout').hidden = false;
+    reset();
+  });
+
   reset(false);
-  versusMove = installVersus({
+  versusController = installVersus({
     enter() {
       versus = true;
+      selectNavigation('versus');
+      daily = null;
       runGeneration++;
       dailyRun = null;
       get('solo-countdown').hidden = true;
@@ -671,7 +724,6 @@ if (typeof document !== 'undefined') {
       cancelAnimationFrame(frame);
       frame = requestAnimationFrame(tick);
       get('game-layout').hidden = true;
-      get('daily-toggle').hidden = true;
       get('new').hidden = true;
       get('status').textContent = '';
       get('size').disabled = true;
@@ -683,13 +735,9 @@ if (typeof document !== 'undefined') {
       race = null;
       raceReady = false;
       get('versus-message').removeAttribute('data-offline');
-      get('game-layout').hidden = true;
-      get('daily-toggle').hidden = false;
-      sizePicker.value = daily ? 'large' : sizeName;
-      reset(false);
-      get('new').hidden = true;
-      const picker = get('mode-picker');
-      if (!picker.open) picker.showModal();
+      const destination = nextMode || 'solo';
+      nextMode = null;
+      showSetup(destination);
     },
     state(data, offset, focus) {
       const first = !race;
@@ -716,10 +764,17 @@ if (typeof document !== 'undefined') {
         ghostRun = null;
         render(focus);
       }
+      const opponent = get('versus-opponent');
+      opponent.hidden = !data.opponent;
+      if (data.opponent) {
+        const name = data.opponent.name || 'Gast';
+        const label = 'Gegen ' + name + (Number.isInteger(data.opponent.elo) ? ' · ' + data.opponent.elo + ' Elo' : '');
+        if (opponent.textContent !== label) opponent.textContent = label;
+      }
       const score = get('versus-score');
       score.hidden = false;
       const scoreText = 'Du ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] +
-        ' Gegner · First to ' + data.target;
+        ' Gegner · First to ' + data.target + (Number.isInteger(data.player.elo) ? ' · Du: ' + data.player.elo + ' Elo' : '');
       if (score.textContent !== scoreText) score.textContent = scoreText;
       placeEnemy(data.setup || data.ended ? null : data.enemyCell, data.piece);
       if (won && !matchMedia('(prefers-reduced-motion: reduce)').matches) score.animate([{transform:'scale(1)'}, {transform:'scale(1.09)'}, {transform:'scale(1)'}],
@@ -732,75 +787,5 @@ if (typeof document !== 'undefined') {
     }
   });
 
-  const params = new URLSearchParams(location.search);
-  if (!params.has('room')) {
-    const picker = get('mode-picker');
-    const prep = get('solo-setup');
-    const soloSize = get('solo-size');
-    const soloHints = get('solo-hints');
-    soloSize.replaceChildren(...[...sizePicker.options].map(option => option.cloneNode(true)));
-    const hideCourse = () => {
-      cancelAnimationFrame(frame);
-      get('game-layout').hidden = true;
-      get('status').textContent = '';
-      get('new').hidden = true;
-    };
-    const chooseMode = () => {
-      if (versus) get('versus-toggle').click();
-      if (prep.open) prep.close();
-      hideCourse();
-      if (!picker.open) picker.showModal();
-    };
-    const chooseSolo = () => {
-      hideCourse();
-      picker.close();
-      soloSize.value = sizeName;
-      soloHints.checked = showHints;
-      prep.showModal();
-    };
-    get('mode-solo').addEventListener('click', chooseSolo);
-    picker.addEventListener('cancel', event => {
-      event.preventDefault();
-      chooseSolo();
-    });
-    get('solo-back').addEventListener('click', chooseMode);
-    prep.addEventListener('cancel', event => {
-      event.preventDefault();
-      chooseMode();
-    });
-    get('solo-start-form').addEventListener('submit', event => {
-      event.preventDefault();
-      prep.close();
-      daily = null;
-      sizeName = soloSize.value;
-      sizePicker.value = sizeName;
-      showHints = soloHints.checked;
-      level = currentLevel();
-      write('sprungwerk.size', sizeName);
-      write('sprungwerk.moveHints', showHints);
-      get('game-layout').hidden = false;
-      reset();
-    });
-    window.addEventListener('sprungwerk-signed-in', chooseMode);
-    get('mode-versus').addEventListener('click', async event => {
-      if (!window.sprungwerkDesktop) {
-        picker.close();
-        get('versus-toggle').click();
-        return;
-      }
-      const button = event.currentTarget;
-      const error = get('mode-error');
-      button.disabled = true;
-      error.hidden = true;
-      try {
-        await window.sprungwerkDesktop.openVersus();
-      } catch {
-        error.textContent = 'Der lokale Spielserver konnte nicht gestartet werden.';
-        error.hidden = false;
-      } finally {
-        button.disabled = false;
-      }
-    });
-    if (!params.has('versus')) chooseMode();
-  }
+  if (!versus) showSetup('solo');
 }

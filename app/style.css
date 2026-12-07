@@ -181,27 +181,13 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 @keyframes piece-arrival { from { transform: translateY(-18%) scale(.91); } }
 
 #versus-toggle[hidden], .invited .intro, .invited footer, .invited .top .records { display: none; }
-#mode-picker {
-  width: min(460px, calc(100vw - 32px));
-  margin: auto;
-  padding: clamp(16px, 5vw, 28px);
-  border: 1px solid #75946a;
-  border-radius: 16px;
-  background: #1b2b20;
-  color: var(--ink);
-  box-shadow: 0 16px 70px #000a;
-}
-#mode-picker::backdrop { background: #111911d9; }
-#mode-picker h2 { margin: 0 0 18px; font-size: clamp(1.25rem, 5vw, 1.65rem); }
 .mode-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .mode-actions button { min-height: 76px; text-align: left; }
 .mode-actions strong { display: block; color: var(--lime); font-size: 1.1rem; margin-bottom: 4px; }
 .mode-actions span { display: block; color: var(--muted); font-weight: 400; }
-#mode-error { margin: 14px 0 0; color: #ffbaba; }
 @media (max-width: 340px) { .mode-actions { grid-template-columns: 1fr; } }
 
-#account-toggle[hidden], #mode-account[hidden], #account-dialog [hidden], .versus-live #account-toggle { display: none; }
-#mode-account { margin-top: 12px; }
+#account-toggle[hidden], #account-dialog [hidden], .versus-live #account-toggle { display: none; }
 #account-dialog { width: min(460px, calc(100vw - 32px)); padding: clamp(16px, 5vw, 26px); border: 1px solid #75946a; border-radius: 16px; background: #1b2b20; color: var(--ink); }
 #account-dialog::backdrop { background: #111911d9; }
 .account-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -237,9 +223,6 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #versus-modes { margin-bottom: 12px; }
 #versus-modes [aria-pressed="true"] { border-color: var(--lime); }
 #invite-copy-status { margin-left: 8px; color: var(--lime); }
-#solo-setup { width: min(460px, calc(100vw - 32px)); padding: clamp(16px, 5vw, 28px); border: 1px solid #75946a; border-radius: 16px; background: #1b2b20; color: var(--ink); }
-#solo-setup::backdrop { background: #111911d9; }
-#solo-setup h2 { margin: 0 0 12px; }
 #solo-size { font: inherit; background: #141d15; color: var(--ink); border: 1px solid #75946a; border-radius: 6px; padding: 8px; }
 #invite-link-input { display: block; width: 100%; margin-top: 6px; }
 #invite-link-input[hidden] { display: none; }
@@ -253,3 +236,23 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #daily-board-players time { margin-left: 12px; color: var(--lime); }
 #solo-start-form label:has(#solo-hints) { display: flex; align-items: center; gap: 7px; }
 #solo-start-form #solo-hints { width: auto; margin: 0; }
+
+.top { flex-wrap: wrap; column-gap: 18px; row-gap: 7px; }
+.top-nav { display: flex; flex-wrap: wrap; gap: 5px; }
+.top-nav .secondary[aria-current="page"] { color: var(--lime); border-color: #9cbe63; }
+#account-elo, #versus-opponent, #account-profile-elo { color: var(--lime); font-size: .86rem; font-weight: 700; }
+[hidden].mode-setup, .invited .top-nav, .versus-live #account-elo, .invited #account-elo { display: none; }
+.mode-setup { margin-bottom: 14px; }
+.mode-setup h2 { font-size: 1.12rem; margin: 0 0 12px; }
+.mode-setup p { color: var(--muted); margin: 0 0 12px; }
+.mode-setup label { display: flex; align-items: center; gap: 7px; }
+#versus-message.counting-down { color: var(--lime); font-size: clamp(1.25rem, 5vw, 2rem); font-weight: 800; }
+#hints-toggle { white-space: normal; }
+#hints-toggle span:first-child { min-width: 0; }
+#hints-toggle span:last-child { flex: none; }
+@media (max-width: 670px) {
+  .top-nav { order: 3; width: 100%; }
+  .top-nav .secondary { padding: 5px 8px; }
+  .versus-live .top-nav { display: none; }
+}
+#versus-opponent { overflow-wrap: anywhere; min-width: 0; }

@@ -18,6 +18,7 @@ function installVersus(game) {
   const casualMode = get('versus-casual-mode');
   let currentMode = null;
   let snapshot = null;
+  let previousElo = null;
   let busy = false;
   let polling = false;
   let generation = 0;
@@ -42,7 +43,7 @@ function installVersus(game) {
     get('result-same').hidden = get('result-next').hidden = data.quick || !(data.host && data.complete && !data.seriesOver);
     const rematch = get('result-rematch');
     rematch.hidden = !data.quick || !data.complete || data.departed;
-    rematch.disabled = data.rematch;
+    rematch.disabled = data.rematch || Boolean(data.rating?.enabled && !data.rating.result && !data.rating.failed);
     rematch.textContent = data.rematch ? 'Warte auf Revanche …' : data.opponentRematch ? 'Revanche annehmen' : 'Revanche';
     const rating = data.rating;
     get('versus-rating').textContent = !rating ? '' : rating.result
@@ -78,7 +79,7 @@ function installVersus(game) {
       ? [] : [new URL('/?room=' + data.code, location.href).href];
     if (!urls.length) return;
     const label = document.createElement('p');
-    label.textContent = 'Mit der Handykamera scannen oder den Link teilen.';
+    label.textContent = 'Raum ' + data.code + ' · Mit der Handykamera scannen oder den Link teilen.';
     const image = document.createElement('img');
     image.className = 'invite-qr';
     image.width = image.height = 156;
@@ -150,7 +151,7 @@ function installVersus(game) {
     const edit = data.host && data.setup && !data.ended;
     get('versus-setup').hidden = !edit;
     get('versus-host-settings').hidden = !edit;
-    if (invited) toggle.hidden = false;
+    get('versus-leave').hidden = false;
     get('versus-create').hidden = true;
     get('versus-join').hidden = true;
     quickControls.hidden = true;
@@ -174,6 +175,10 @@ function installVersus(game) {
     if (change) showInvites(data);
     game.state(data, data.now + (performance.now() - sentAt) / 2 - performance.now(), focus);
     if (change) updateResult(data);
+    if (data.rating?.result?.total !== undefined && data.rating.result.total !== previousElo) {
+      previousElo = data.rating.result.total;
+      window.dispatchEvent(new CustomEvent('sprungwerk-elo', {detail: previousElo}));
+    }
     if (data.ended) {
       message.textContent = invited ? 'Der Raum wurde geschlossen.' : 'Der Raum wurde verlassen. Öffne Versus erneut für ein neues Rennen.';
       clearInterval(timer);
@@ -238,14 +243,15 @@ function installVersus(game) {
     ticket = null;
     session = null;
     snapshot = null;
+    previousElo = null;
     announcedRound = null;
     if (result.open) result.close();
   }
 
   function open(mode = invited || params.has('versus') ? 'private' : null) {
     panel.hidden = false;
-    toggle.textContent = invited ? 'Raum verlassen' : 'Versus verlassen';
-    toggle.hidden = invited;
+    get('versus-leave').hidden = invited;
+    get('versus-opponent').hidden = true;
     currentMode = mode;
     get('versus-title').textContent = invited ? 'Rennen beitreten' : 'VERSUS · LIVE-RENNEN';
     modeControls.hidden = invited;
@@ -274,6 +280,20 @@ function installVersus(game) {
     game.enter();
   }
 
+  function leave() {
+    if (panel.hidden) return true;
+    if (snapshot?.start !== null && snapshot?.start !== undefined && !snapshot.complete && !snapshot.ended &&
+        !window.confirm('Das Rennen läuft noch. Möchtest du es verlassen?')) return false;
+    stop();
+    if (invited) {
+      open();
+    } else {
+      panel.hidden = true;
+      game.exit();
+    }
+    return true;
+  }
+
   toggle.addEventListener('click', async () => {
     if (window.sprungwerkDesktop) {
       try { await window.sprungwerkDesktop.openVersus(); }
@@ -284,17 +304,9 @@ function installVersus(game) {
       get('versus-size').value = get('size').value;
       get('versus-hints').checked = get('hints-toggle').getAttribute('aria-pressed') === 'true';
       open();
-    } else {
-      stop();
-      if (invited) {
-        open();
-        return;
-      }
-      panel.hidden = true;
-      toggle.textContent = 'Versus';
-      game.exit();
     }
   });
+  get('versus-leave').addEventListener('click', leave);
   const settings = () => ({
     size: get('versus-size').value, hints: get('versus-hints').checked,
     target: Number(get('versus-target').value), enemy: get('versus-enemy').value
@@ -343,13 +355,18 @@ function installVersus(game) {
     open(mode);
     findOpponent();
   });
-  get('versus-create').addEventListener('click', () => request('create', settings()));
+  async function privateRequest(action, data) {
+    const attempt = generation;
+    const token = await window.sprungwerkAccount?.accessToken();
+    if (attempt === generation && !panel.hidden) request(action, data, token);
+  }
+  get('versus-create').addEventListener('click', () => privateRequest('create', settings()));
   get('versus-room-setup').addEventListener('click', () => request('setup'));
   get('versus-save-setup').addEventListener('click', () => request('save-setup', settings()));
   get('versus-cancel-setup').addEventListener('click', () => request('cancel-setup'));
   get('versus-join').addEventListener('submit', event => {
     event.preventDefault();
-    request('join', {code: invited ? inviteCode : get('versus-code').value.trim().toUpperCase()});
+    privateRequest('join', {code: invited ? inviteCode : get('versus-code').value.trim().toUpperCase()});
   });
   get('versus-start').addEventListener('click', () => request('start'));
   get('versus-new-map').addEventListener('click', () => request('start', {newMap: true}));
@@ -402,5 +419,8 @@ function installVersus(game) {
     open();
   }
 
-  return (cell, focus) => request('move', {cell, round: snapshot.round, moves: snapshot.player.moves, hits: snapshot.player.hits, focus});
+  return {
+    leave,
+    move: (cell, focus) => request('move', {cell, round: snapshot.round, moves: snapshot.player.moves, hits: snapshot.player.hits, focus})
+  };
 }

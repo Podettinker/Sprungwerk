@@ -2,7 +2,8 @@
 
 (async function installAccount() {
   const params = new URLSearchParams(location.search);
-  if (!['http:', 'https:'].includes(location.protocol) || params.has('room') || !window.supabase) return;
+  if (!['http:', 'https:'].includes(location.protocol) || !window.supabase) return;
+  const invited = params.has('room');
   const get = id => document.getElementById(id);
   const dialog = get('account-dialog');
   const login = get('account-login');
@@ -15,7 +16,7 @@
   const status = get('account-status');
   const name = get('account-name');
   const password = get('account-password');
-  const triggers = [get('account-toggle'), get('mode-account')];
+  const triggers = [get('account-toggle')];
   const callback = params.has('account');
   const recovery = params.get('account') === 'recovery';
   const callbackError = params.has('error') || new URLSearchParams(location.hash.slice(1)).has('error');
@@ -32,8 +33,43 @@
     get('account-title').textContent = user ? 'Dein Konto' : registering ? 'Konto erstellen' : 'Einloggen';
   }
 
-  function showUser(next) {
+  let eloRequest = 0;
+  let loadedAccount = null;
+  function paintElo(elo) {
+    for (const id of ['account-elo', 'account-profile-elo']) {
+      const field = get(id);
+      field.hidden = !Number.isInteger(elo);
+      field.textContent = Number.isInteger(elo) ? elo + ' Elo' : '';
+    }
+  }
+
+  async function loadElo(token, accountId) {
+    const attempt = ++eloRequest;
+    try {
+      const response = await fetch('/api/account-rating', {
+        headers: {Authorization: 'Bearer ' + token}, signal: AbortSignal.timeout(6000)
+      });
+      const {elo} = await response.json();
+      if (attempt === eloRequest && user?.id === accountId) paintElo(elo);
+    } catch {
+      if (attempt === eloRequest && user?.id === accountId) paintElo(null);
+    }
+  }
+
+  window.addEventListener('sprungwerk-elo', event => {
+    if (!user || !Number.isInteger(event.detail)) return;
+    eloRequest++;
+    paintElo(event.detail);
+  });
+
+  function showUser(next, token) {
     user = next || null;
+    if (loadedAccount !== (user?.id ?? null)) {
+      loadedAccount = user?.id ?? null;
+      eloRequest++;
+      paintElo(null);
+      if (user && token) void loadElo(token, user.id);
+    }
     const displayName = typeof user?.user_metadata?.display_name === 'string' ? user.user_metadata.display_name : '';
     if (user) registering = false;
     renderAccountMode();
@@ -70,7 +106,7 @@
 
   function finishLogin() {
     if (dialog.open) dialog.close();
-    window.dispatchEvent(new Event('sprungwerk-signed-in'));
+
   }
 
   function redirectUrl(action = '1') {
@@ -106,13 +142,13 @@
   };
   window.dispatchEvent(new Event('sprungwerk-account-ready'));
   for (const trigger of triggers) {
-    trigger.hidden = false;
+    trigger.hidden = invited;
     trigger.addEventListener('click', () => {
       if (!dialog.open) dialog.showModal();
     });
   }
   renderAccountMode();
-  client.auth.onAuthStateChange((_event, session) => showUser(session?.user));
+  client.auth.onAuthStateChange((_event, session) => showUser(session?.user, session?.access_token));
   loginChoice.addEventListener('click', () => chooseMode(false));
   registerChoice.addEventListener('click', () => chooseMode(true));
   registration.addEventListener('submit', async event => {

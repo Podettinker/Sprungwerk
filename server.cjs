@@ -101,6 +101,25 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     });
   }
 
+  async function publicProfile(identity) {
+    const name = typeof identity.user_metadata?.display_name === 'string'
+      ? identity.user_metadata.display_name.trim().slice(0, 24) : '';
+    if (!ratingsEnabled) return {name: name || 'Spieler', elo: null};
+    try {
+      const row = (await ratingsRequest('sprungwerk_ratings?select=rating&account_id=eq.' +
+        encodeURIComponent(identity.id) + '&limit=1'))[0];
+      return {name: name || 'Spieler', elo: row?.rating ?? 1000};
+    } catch {
+      return {name: name || 'Spieler', elo: null};
+    }
+  }
+
+  async function roomProfile(req) {
+    if (!req.headers.authorization) return {name: 'Gast', elo: null};
+    const identity = await verifiedIdentity(req);
+    return identity.error ? {name: 'Gast', elo: null} : publicProfile(identity);
+  }
+
   function award(room, playerId) {
     if (room.winner !== null) return;
     room.winner = playerId;
@@ -115,7 +134,9 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
           p_match: match.id, p_winner: winner.id, p_loser: loser.id,
           p_winner_name: winner.name, p_loser_name: loser.name
         });
-        if (room.quick.match === match) room.revision++;
+        room.profiles[playerId].elo = match.rating.winnerRating;
+        room.profiles[1 - playerId].elo = match.rating.loserRating;
+        room.revision++;
       } catch {
         if (attempt < 4) {
           setTimeout(() => settle(attempt + 1), 1000 * 2 ** attempt).unref();
@@ -143,10 +164,10 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
         result: room.quick.match.rating && (room.winner === player.id
           ? {points: room.quick.match.rating.points, total: room.quick.match.rating.winnerRating}
           : {points: -room.quick.match.rating.points, total: room.quick.match.rating.loserRating})} : null,
-      ended: room.ended, complete: complete(room), player: {id: player.id, cell: player.cell, moves: player.moves,
+      ended: room.ended, complete: complete(room), player: {id: player.id, ...room.profiles[player.id], cell: player.cell, moves: player.moves,
         pawns: [...player.pawns], used: [...player.used], finishedAt: player.finishedAt,
         gaveUp: player.gaveUpAt !== null, gaveUpAt: player.gaveUpAt, hits: player.hits},
-      opponent: opponent ? {cell: opponent.cell, moves: opponent.moves, pawns: opponent.pawns.size,
+      opponent: opponent ? {...room.profiles[opponent.id], cell: opponent.cell, moves: opponent.moves, pawns: opponent.pawns.size,
         finishedAt: opponent.finishedAt, gaveUp: opponent.gaveUpAt !== null} : null
     };
   }
@@ -161,7 +182,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const track = freshTrack(size, options.enemy);
     const host = freshPlayer(randomBytes(24).toString('hex'), 0, track.course);
     const room = {code, size, ...options, ...track, scores: [0, 0], setup: false,
-      players: [host], lastActive: Date.now(), round: 0, revision: 0, start: null,
+      players: [host], profiles: [{name: 'Gast', elo: null}, {name: 'Gast', elo: null}], lastActive: Date.now(), round: 0, revision: 0, start: null,
       winner: null, ended: false, patrolTick: -1, stopAt: null, piece: null, patrol: []};
     rooms.set(code, room);
     return room;
@@ -224,6 +245,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const identity = casual ? {id: randomUUID()} : await verifiedIdentity(req);
     if (identity.error) return [identity.status, {error: identity.error}];
 
+    const profile = casual ? {name: 'Gast', elo: null} : await publicProfile(identity);
     const received = Date.now();
     const existing = [...searches.values()].find(search => search.account === identity.id &&
       (search.room ? !search.room.ended && !complete(search.room) : search.expiry >= received));
@@ -235,7 +257,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       search.expiry >= received);
     if (!opponent && searches.size >= 600) return [503, {error: 'Die Warteschlange ist gerade voll.'}];
     const search = {ticket: randomBytes(24).toString('hex'), casual, account: identity.id,
-      name: typeof identity.user_metadata?.display_name === 'string' ? identity.user_metadata.display_name.trim().slice(0, 24) : '',
+      name: profile.name, profile,
       expiry: received + 20_000};
     if (opponent) {
       const room = openRoom('extra', {hints: true, enemy: 'random', target: 1});
@@ -245,6 +267,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
         match: {id: randomUUID(), rating: null}};
       const guest = freshPlayer(randomBytes(24).toString('hex'), 1, room.course);
       room.players.push(guest);
+      room.profiles = [opponent.profile, search.profile];
       Object.assign(opponent, {room, player: room.players[0]});
       Object.assign(search, {room, player: guest});
     }
@@ -320,9 +343,11 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     if (['quick-search', 'quick-guest', 'quick-state', 'quick-cancel'].includes(action)) return handleSearch(data, req);
     if (action === 'create') {
       if (!Object.hasOwn(sizes, data.size)) return [400, {error: 'Ungültige Parkourgröße.'}];
+      const profile = await roomProfile(req);
       const room = openRoom(data.size, settings(data));
       if (!room) return [503, {error: 'Gerade sind alle Räume belegt.'}];
       const host = room.players[0];
+      room.profiles[0] = profile;
       const local = /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '');
       const port = req.socket.localPort;
       const addresses = local ? [...new Set(Object.values(networkInterfaces()).flat()
@@ -335,9 +360,11 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     if (!room) return [404, {error: 'Dieser Raum wurde nicht gefunden.'}];
     room.lastActive = Date.now();
     if (action === 'join') {
+      const profile = await roomProfile(req);
       if (room.ended || room.players.length !== 1) return [409, {error: 'Dieser Raum ist bereits belegt oder geschlossen.'}];
       const guest = freshPlayer(randomBytes(24).toString('hex'), 1, room.course);
       room.players.push(guest);
+      room.profiles[1] = profile;
       room.revision++;
       return [200, {...view(room, guest), token: guest.token}];
     }
@@ -371,6 +398,9 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       }
     }
     if (room.quick && action === 'quick-rematch' && !room.ended && !room.quick.departed && complete(room) && data.round === room.round) {
+      if (room.quick.rated && ratingsEnabled && !room.quick.match.rating && !room.quick.match.failed) {
+        return [200, view(room, player)];
+      }
       const accounts = room.quick.accounts.map(account => account.id);
       if ([...rooms.values()].some(other => other !== room && other.quick && !other.ended && !complete(other) &&
         other.quick.accounts.some(account => accounts.includes(account.id)))) {
@@ -465,6 +495,12 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const path = new URL(req.url, 'http://localhost').pathname;
     if (path === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) {
       return respond(res, 200, {ok: true});
+    }
+    if (path === '/api/account-rating' && req.method === 'GET') {
+      const identity = await verifiedIdentity(req);
+      if (identity.error) return respond(res, identity.status, {error: identity.error});
+      const {elo} = await publicProfile(identity);
+      return respond(res, 200, {elo});
     }
     if (path === '/api/daily-leaderboard' && req.method === 'GET') {
       if (!ratingsEnabled) return respond(res, 503, {error: 'Die Tagesrangliste ist noch nicht eingerichtet.'});

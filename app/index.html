@@ -7,28 +7,50 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.0">
-<script src="qrcode.js?v=3.0" defer></script>
-<script src="versus.js?v=3.0" defer></script>
-<script src="spiel.js?v=3.0" defer></script>
-<script src="supabase.js?v=3.0" defer></script>
-<script src="account.js?v=3.0" defer></script>
+<link rel="stylesheet" href="style.css?v=3.1">
+<script src="qrcode.js?v=3.1" defer></script>
+<script src="versus.js?v=3.1" defer></script>
+<script src="spiel.js?v=3.1" defer></script>
+<script src="supabase.js?v=3.1" defer></script>
+<script src="account.js?v=3.1" defer></script>
 </head>
 <body>
 <header class="top">
   <div class="brand"><span aria-hidden="true">♞</span> SPRUNGWERK</div>
-  <div class="top-actions">
-    <div class="records" id="records"></div>
-    <button id="leaderboard-open" class="secondary" type="button">Rangliste</button>
-    <button id="account-toggle" class="secondary" type="button" hidden>Einloggen</button>
+  <nav class="top-nav" aria-label="Spielmodi">
+    <button id="solo-nav" class="secondary" type="button" aria-current="page">Solo</button>
     <button id="versus-toggle" class="secondary" type="button">Versus</button>
     <button id="daily-toggle" class="secondary" type="button">Tagesrennen</button>
+    <button id="leaderboard-open" class="secondary" type="button">Rangliste</button>
+  </nav>
+  <div class="top-actions">
+    <div class="records" id="records"></div>
+    <span id="account-elo" hidden></span>
+    <button id="account-toggle" class="secondary" type="button" hidden>Einloggen</button>
   </div>
 </header>
 <main>
   <section class="intro">
     <div><p class="eyebrow">SCHACH-PARKOUR</p><h1>Der Springer</h1></div>
     <p>Fange alle Bauern und erreiche die Zielflagge so schnell wie möglich.</p>
+  </section>
+  <section id="solo-setup" class="panel mode-setup" aria-labelledby="solo-title" hidden>
+    <h2 id="solo-title">Solo-Parkour</h2>
+    <form id="solo-start-form" class="versus-actions">
+      <label for="solo-size">Größe</label>
+      <select id="solo-size"></select>
+      <label><input id="solo-hints" type="checkbox"> Mögliche Züge anzeigen</label>
+      <button class="secondary">Parkour starten</button>
+    </form>
+  </section>
+  <section id="daily-setup" class="panel mode-setup" aria-labelledby="daily-title" hidden>
+    <h2 id="daily-title">Tagesrennen</h2>
+    <p id="daily-date"></p>
+    <div class="versus-actions">
+      <button id="daily-practice" class="secondary" type="button">Übungslauf starten</button>
+      <button id="daily-ranked" class="secondary" type="button">Gewerteten Lauf starten</button>
+      <button id="daily-board-open" class="secondary" type="button">Tagesrangliste</button>
+    </div>
   </section>
   <section class="panel versus" id="versus" hidden>
     <h2 id="versus-title">VERSUS · LIVE-RENNEN</h2>
@@ -48,7 +70,7 @@
           <option value="small">Klein</option><option value="medium" selected>Mittel</option>
           <option value="large">Groß</option><option value="extra">Extra groß</option>
         </select>
-        <label><input id="versus-hints" type="checkbox" checked> Zughinweise</label>
+        <label><input id="versus-hints" type="checkbox" checked> Mögliche Züge anzeigen</label>
         <label for="versus-target">First to</label>
         <select id="versus-target"><option>1</option><option selected>3</option><option>5</option><option>10</option></select>
         <label for="versus-enemy">Rote Figur</label>
@@ -69,6 +91,7 @@
     <div class="versus-scorebar">
       <strong id="versus-clock" hidden>00:00.00</strong>
       <span id="versus-score" hidden></span>
+      <span id="versus-opponent" hidden></span>
     </div>
     <p id="versus-message" role="status"></p>
     <div id="versus-invite"></div>
@@ -76,6 +99,7 @@
       <button id="versus-start" class="secondary" hidden>Rennen starten</button>
       <button id="versus-new-map" class="secondary" hidden>Revanche · neue Karte</button>
       <button id="versus-room-setup" class="secondary" hidden>Raum-Setup</button>
+      <button id="versus-leave" class="secondary" hidden>Verlassen</button>
       <button id="versus-give-up" class="secondary" hidden>Aufgeben</button>
     </div>
   </section>
@@ -100,15 +124,11 @@
         <div id="time">00:00.00</div>
         <div class="stats"><span id="moves">0 Züge</span><span id="pawns"></span><span id="best"></span></div>
         <p id="solo-countdown" role="status" hidden></p>
-        <div id="daily-actions" hidden>
-          <button id="daily-ranked" class="secondary" type="button">Gewerteten Lauf starten</button>
-          <button id="daily-board-open" class="secondary" type="button">Tagesrangliste</button>
-        </div>
         <button id="restart" class="secondary">↻ Neustart</button>
       </section>
       <section class="panel" id="medal-panel">
         <h2>ZEITMEDAILLEN</h2>
-        <button id="hints-toggle" class="secondary" type="button" aria-pressed="true"><span>Zughinweise</span><span id="hints-state" aria-hidden="true">An</span></button>
+        <button id="hints-toggle" class="secondary" type="button" aria-pressed="true"><span>Mögliche Züge anzeigen</span><span id="hints-state" aria-hidden="true">An</span></button>
         <div id="medals"></div>
       </section>
       <section class="panel ghost-panel" id="ghost-panel">
@@ -121,28 +141,6 @@
   </div>
   <p id="status" role="status"></p>
   <footer><button id="new" class="secondary">Neuer Parkour →</button><a id="download" href="/download.html" hidden>↓ Windows-Installer</a></footer>
-  <dialog id="mode-picker" aria-labelledby="mode-title">
-    <h2 id="mode-title">Wie möchtest du spielen?</h2>
-    <div class="mode-actions">
-      <button type="button" class="secondary" id="mode-solo"><strong>Solo</strong><span>Parkours auf Zeit</span></button>
-      <button type="button" class="secondary" id="mode-versus"><strong>Versus</strong><span>Live gegen einen Mitspieler</span></button>
-    </div>
-    <button id="mode-account" class="secondary" type="button" hidden>Einloggen</button>
-    <p id="mode-error" role="status" hidden></p>
-  </dialog>
-  <dialog id="solo-setup" aria-labelledby="solo-title">
-    <h2 id="solo-title">Solo-Parkour</h2>
-    <p>Die Uhr startet, sobald die Karte erscheint.</p>
-    <form id="solo-start-form" class="account-form">
-      <label for="solo-size">Größe</label>
-      <select id="solo-size"></select>
-      <label><input id="solo-hints" type="checkbox"> Zughinweise</label>
-      <div class="versus-actions">
-        <button class="secondary">Parkour starten</button>
-        <button class="secondary" id="solo-back" type="button">Zurück</button>
-      </div>
-    </form>
-  </dialog>
   <dialog id="versus-result" aria-labelledby="versus-result-title">
     <h2 id="versus-result-title"></h2>
     <p id="versus-result-text"></p>
@@ -187,6 +185,7 @@
     </form>
     <div id="account-profile" hidden>
       <p id="account-identity"></p>
+      <p id="account-profile-elo" hidden></p>
       <form id="account-name-form" class="account-form">
         <label for="account-name">Anzeigename</label>
         <input id="account-name" type="text" autocomplete="nickname" minlength="2" maxlength="24" required>
