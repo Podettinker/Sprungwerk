@@ -26,6 +26,8 @@ function installVersus(game) {
   let announcedRound = null;
   const result = get('versus-result');
 
+  const ratingPending = data => data.winner !== null && Boolean(data.rating?.enabled && !data.rating.result && !data.rating.failed);
+
   function updateResult(data) {
     if (data.ended || data.setup || data.winner === null) {
       if (result.open) result.close();
@@ -40,10 +42,10 @@ function installVersus(game) {
         (data.seriesOver ? ' · Serie beendet' : '')
       : 'Dein Mitspieler kann den Lauf noch beenden.';
     result.classList.toggle('winner', won);
-    get('result-same').hidden = get('result-next').hidden = data.quick || !(data.host && data.complete && !data.seriesOver);
+    get('result-same').hidden = get('result-next').hidden = data.quick || data.departed || ratingPending(data) || !(data.host && data.complete && !data.seriesOver);
     const rematch = get('result-rematch');
     rematch.hidden = !data.quick || !data.complete || data.departed;
-    rematch.disabled = data.rematch || Boolean(data.rating?.enabled && !data.rating.result && !data.rating.failed);
+    rematch.disabled = data.rematch || ratingPending(data);
     rematch.textContent = data.rematch ? 'Warte auf Revanche …' : data.opponentRematch ? 'Revanche annehmen' : 'Revanche';
     const rating = data.rating;
     get('versus-rating').textContent = !rating ? '' : rating.result
@@ -51,7 +53,7 @@ function installVersus(game) {
       : !rating.enabled ? 'Elo ist noch nicht eingerichtet.'
       : rating.failed ? 'Das Rating konnte nicht gespeichert werden.' : 'Elo wird gespeichert …';
     get('result-search').hidden = !data.quick || !data.complete;
-    get('result-setup').hidden = data.quick || !(data.host && data.complete && data.seriesOver);
+    get('result-setup').hidden = data.quick || data.departed || ratingPending(data) || !(data.host && data.complete && data.seriesOver);
     if (announcedRound !== data.round) {
       announcedRound = data.round;
       if (!result.open) result.show();
@@ -151,6 +153,8 @@ function installVersus(game) {
     const edit = data.host && data.setup && !data.ended;
     get('versus-setup').hidden = !edit;
     get('versus-host-settings').hidden = !edit;
+    get('invite-account-controls').hidden = true;
+    if (!data.quick) get('versus-title').textContent = data.ranked ? 'Privatraum · Ranked' : 'Privatraum · Unranked';
     get('versus-leave').hidden = false;
     get('versus-create').hidden = true;
     get('versus-join').hidden = true;
@@ -158,6 +162,7 @@ function installVersus(game) {
     modeControls.hidden = true;
     for (const id of ['versus-save-setup', 'versus-cancel-setup', 'versus-setup-note']) get(id).hidden = !edit;
     if (edit && change) {
+      get('versus-rated').value = data.ranked ? 'ranked' : 'unranked';
       get('versus-size').value = data.size;
       get('versus-hints').checked = data.hints;
       get('versus-target').value = String(data.target);
@@ -168,7 +173,7 @@ function installVersus(game) {
       updateHandicapFields();
     }
     const start = get('versus-start');
-    const between = !data.quick && data.host && !data.ended && !data.setup && (data.start === null || data.complete);
+    const between = !data.quick && data.host && !data.ended && !data.departed && !ratingPending(data) && !data.setup && (data.start === null || data.complete);
     get('versus-room-setup').hidden = !between;
     start.hidden = !between || !data.opponent || data.seriesOver;
     start.textContent = data.start === null ? 'Rennen starten'
@@ -272,6 +277,7 @@ function installVersus(game) {
     casualMode.setAttribute('aria-pressed', String(mode === 'casual'));
     privateMode.setAttribute('aria-pressed', String(mode === 'private'));
     get('versus-host-settings').hidden = invited;
+    get('invite-account-controls').hidden = !invited;
     get('versus-setup').hidden = mode !== 'private';
     quickControls.hidden = invited || (mode !== 'ranked' && mode !== 'casual');
     quickButton.hidden = mode === 'ranked' && !window.sprungwerkAccount;
@@ -317,6 +323,7 @@ function installVersus(game) {
       return;
     }
     if (panel.hidden) {
+      get('versus-rated').value = data.ranked ? 'ranked' : 'unranked';
       get('versus-size').value = get('size').value;
       get('versus-hints').checked = get('hints-toggle').getAttribute('aria-pressed') === 'true';
       open();
@@ -328,6 +335,7 @@ function installVersus(game) {
   }
   get('versus-handicap').addEventListener('change', updateHandicapFields);
   const settings = () => ({
+    ranked: get('versus-rated').value === 'ranked',
     size: get('versus-size').value, hints: get('versus-hints').checked,
     target: Number(get('versus-target').value), enemy: get('versus-enemy').value,
     handicap: get('versus-handicap').value,
@@ -379,8 +387,18 @@ function installVersus(game) {
   });
   async function privateRequest(action, data) {
     const attempt = generation;
-    const token = await window.sprungwerkAccount?.accessToken();
-    if (attempt === generation && !panel.hidden) request(action, data, token);
+    try {
+      await window.sprungwerkAccountReady;
+      const token = await window.sprungwerkAccount?.accessToken();
+      if (attempt === generation && !panel.hidden) request(action, data, token);
+    } catch {
+      if (attempt === generation) message.textContent = 'Die Anmeldung konnte nicht geprüft werden. Versuche es erneut.';
+    }
+  }
+  if (invited) {
+    Promise.resolve(window.sprungwerkAccountReady).then(() => {
+      if (!window.sprungwerkAccount) get('invite-identity').textContent = 'Die Anmeldung ist hier gerade nicht verfügbar.';
+    });
   }
   get('versus-create').addEventListener('click', () => privateRequest('create', settings()));
   get('versus-room-setup').addEventListener('click', () => request('setup'));

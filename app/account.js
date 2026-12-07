@@ -1,8 +1,23 @@
 'use strict';
 
-(async function installAccount() {
+window.sprungwerkAccountReady = (async function installAccount() {
   const params = new URLSearchParams(location.search);
   if (!['http:', 'https:'].includes(location.protocol) || !window.supabase) return;
+  const pendingInvite = 'sprungwerk-auth-invite';
+  if (params.has('account')) {
+    try {
+      const invite = JSON.parse(localStorage.getItem(pendingInvite));
+      localStorage.removeItem(pendingInvite);
+      if (!params.has('room') && /^[A-F0-9]{6}$/i.test(invite?.code) && Date.now() < invite.expires) {
+        const url = new URL(location.href);
+        url.searchParams.set('room', invite.code);
+        history.replaceState(history.state, '', url);
+        params.set('room', invite.code);
+      }
+    } catch {
+      // The callback still works if browser storage is unavailable.
+    }
+  }
   const invited = params.has('room');
   const get = id => document.getElementById(id);
   const dialog = get('account-dialog');
@@ -79,6 +94,10 @@
       if (document.activeElement !== name) name.value = displayName;
     }
     for (const trigger of triggers) trigger.textContent = user ? (displayName || 'Mein Konto') : 'Einloggen';
+    if (invited) {
+      get('invite-identity').textContent = user ? 'Angemeldet als ' + (displayName || 'Spieler') : 'Du kannst dich vor dem Beitritt einloggen.';
+      get('invite-account').textContent = user ? 'Mein Konto' : 'Einloggen';
+    }
   }
 
   async function submit(button, run, success) {
@@ -112,6 +131,16 @@
   function redirectUrl(action = '1') {
     const redirect = new URL('/', location.origin);
     redirect.searchParams.set('account', action);
+    try {
+      const code = params.get('room');
+      if (/^[A-F0-9]{6}$/i.test(code)) {
+        localStorage.setItem(pendingInvite, JSON.stringify({code, expires: Date.now() + 30 * 60_000}));
+      } else {
+        localStorage.removeItem(pendingInvite);
+      }
+    } catch {
+      // Sign-in remains available without the invitation callback.
+    }
     return redirect.href;
   }
 
@@ -146,6 +175,11 @@
     trigger.addEventListener('click', () => {
       if (!dialog.open) dialog.showModal();
     });
+  }
+  if (invited) {
+    const button = get('invite-account');
+    button.disabled = false;
+    button.addEventListener('click', () => window.sprungwerkAccount.open());
   }
   renderAccountMode();
   client.auth.onAuthStateChange((_event, session) => showUser(session?.user, session?.access_token));

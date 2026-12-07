@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.2">
-<script src="qrcode.js?v=3.2" defer></script>
-<script src="versus.js?v=3.2" defer></script>
-<script src="spiel.js?v=3.2" defer></script>
-<script src="supabase.js?v=3.2" defer></script>
-<script src="account.js?v=3.2" defer></script>
+<link rel="stylesheet" href="style.css?v=3.3">
+<script src="qrcode.js?v=3.3" defer></script>
+<script src="supabase.js?v=3.3" defer></script>
+<script src="account.js?v=3.3" defer></script>
+<script src="versus.js?v=3.3" defer></script>
+<script src="spiel.js?v=3.3" defer></script>
 </head>
 <body>
 <header class="top">
@@ -65,6 +65,8 @@
     </div>
     <div id="versus-setup" class="versus-actions">
       <div id="versus-host-settings" class="versus-actions">
+        <label for="versus-rated">Wertung</label>
+        <select id="versus-rated"><option value="unranked">Unranked</option><option value="ranked">Ranked</option></select>
         <label for="versus-size">Größe</label>
         <select id="versus-size">
           <option value="small">Klein</option><option value="medium" selected>Mittel</option>
@@ -92,6 +94,10 @@
         <button id="versus-cancel-setup" class="secondary" hidden>Zurück</button>
         <small id="versus-setup-note" hidden>Geänderte Regeln starten eine neue Serie bei 0:0.</small>
         <button id="versus-create" class="secondary">Raum eröffnen</button>
+      </div>
+      <div id="invite-account-controls" class="versus-actions" hidden>
+        <span id="invite-identity" role="status">Anmeldung wird geprüft …</span>
+        <button id="invite-account" class="secondary" type="button" disabled>Einloggen</button>
       </div>
       <form id="versus-join">
         <input id="versus-code" aria-label="Raumcode" placeholder="Raumcode" required maxlength="6" pattern="[A-Fa-f0-9]{6}" autocomplete="off">
