@@ -429,12 +429,16 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       run.timeMs = Math.max(1, received - run.start);
     }
     try {
+      const id = solo ? mapId(run.map.size, run.map.seed) : null;
       const best = await ratingsRequest(solo ? 'rpc/sprungwerk_submit_solo' : 'rpc/sprungwerk_submit_daily', {
         p_account: run.account, p_name: typeof run.name === 'string' ? run.name : '',
-        ...(solo ? {p_map_id: mapId(run.map.size, run.map.seed)} : {p_day: run.day.id}), p_time_ms: run.timeMs
+        ...(solo ? {p_map_id: id} : {p_day: run.day.id}), p_time_ms: run.timeMs
       });
       run.expires = Math.min(run.expires, received + 60_000);
-      return [200, {timeMs: run.timeMs, best}];
+      const ranks = await ratingsRequest('rpc/sprungwerk_run_places', {
+        p_account: run.account, p_time_ms: run.timeMs, p_map_id: id, p_day: run.day?.id ?? null
+      }).catch(() => null);
+      return [200, {timeMs: run.timeMs, best, place: ranks?.place, bestPlace: ranks?.bestPlace}];
     } catch {
       return [503, {error: 'Could not save your time.'}];
     }
@@ -659,10 +663,21 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       const day = dailyChallenge();
       try {
         const players = await ratingsRequest('sprungwerk_daily_times?select=display_name,time_ms&day=eq.' +
-          day.id + '&order=time_ms.asc,display_name.asc&limit=100');
+          day.id + '&order=time_ms.asc,account_id.asc&limit=100');
         return respond(res, 200, {day, players});
       } catch {
         return respond(res, 503, {error: 'The daily leaderboard is currently unavailable.'});
+      }
+    }
+    if (path === '/api/first-place-leaderboard' && req.method === 'GET') {
+      const mode = url.searchParams.get('mode');
+      if (!['solo', 'daily'].includes(mode)) return respond(res, 400, {error: 'Invalid leaderboard mode.'});
+      if (!ratingsEnabled) return respond(res, 503, {error: 'The leaderboard is not configured yet.'});
+      try {
+        const players = await ratingsRequest('rpc/sprungwerk_first_place_leaderboard', {p_mode: mode});
+        return respond(res, 200, {players});
+      } catch {
+        return respond(res, 503, {error: 'The first-place leaderboard is currently unavailable.'});
       }
     }
     if (path === '/api/leaderboard' && req.method === 'GET') {

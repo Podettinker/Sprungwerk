@@ -443,31 +443,51 @@ function installVersus(game) {
     if (session) navigator.sendBeacon('/api/versus', JSON.stringify({action: 'leave', ...session}));
   });
 
-  get('leaderboard-open').addEventListener('click', async () => {
+  let leaderboardRequest = 0;
+  const leaderboardModes = get('leaderboard-modes');
+  get('leaderboard-open').addEventListener('click', () => {
     const board = get('leaderboard-dialog');
+    if (!board.open) board.showModal();
+    void showLeaderboard('elo');
+  });
+  leaderboardModes.addEventListener('click', event => {
+    const mode = event.target.closest('button[data-board]')?.dataset.board;
+    if (mode) void showLeaderboard(mode);
+  });
+
+  async function showLeaderboard(mode) {
+    const attempt = ++leaderboardRequest;
     const info = get('leaderboard-status');
     const table = get('leaderboard-table');
     const rows = get('leaderboard-players');
-    if (!board.open) board.showModal();
+    const elo = mode === 'elo';
+    for (const button of leaderboardModes.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.board === mode));
+    }
+    get('leaderboard-value').textContent = elo ? 'Elo' : 'First places';
+    get('leaderboard-games').hidden = !elo;
     rows.replaceChildren();
     table.hidden = true;
     info.textContent = 'Loading leaderboard…';
     try {
-      const response = await fetch('/api/leaderboard', {signal: AbortSignal.timeout(6000)});
+      const endpoint = elo ? '/api/leaderboard' : '/api/first-place-leaderboard?mode=' + mode;
+      const response = await fetch(endpoint, {signal: AbortSignal.timeout(6000)});
       const data = await response.json();
+      if (attempt !== leaderboardRequest) return;
       if (!response.ok) throw new Error(data.error);
       for (const [index, player] of data.players.entries()) {
         const row = rows.insertRow();
-        for (const value of [index + 1, player.display_name, player.rating, player.games]) {
-          row.insertCell().textContent = value;
-        }
+        const values = elo ? [player.rating, player.games] : [player.first_places];
+        for (const value of [index + 1, player.display_name, ...values]) row.insertCell().textContent = value;
       }
       table.hidden = !data.players.length;
-      info.textContent = data.players.length ? '' : 'No ranked matches yet.';
+      info.textContent = data.players.length ? (elo ? '' : mode === 'solo'
+        ? 'Current first places across Solo maps.' : 'First places across Daily races, including today.')
+        : elo ? 'No ranked matches yet.' : 'No first places yet.';
     } catch (error) {
-      info.textContent = error.message || 'The leaderboard is currently unavailable.';
+      if (attempt === leaderboardRequest) info.textContent = error.message || 'The leaderboard is currently unavailable.';
     }
-  });
+  }
 
   if (invited || params.has('versus')) {
     if (invited) {

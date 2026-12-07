@@ -454,7 +454,12 @@ if (typeof document !== 'undefined') {
       if (generation !== runGeneration) return;
       elapsed = result.timeMs;
       rankedBest = result.best;
-      dailyResult.textContent = 'Time saved to the leaderboard.';
+      if (Number.isInteger(result.place)) {
+        dailyResult.textContent = 'This run: #' + result.place + ' on the leaderboard' +
+          (result.bestPlace < result.place ? ' · Your best: #' + result.bestPlace : '');
+      } else {
+        dailyResult.textContent = 'Time saved. Rank currently unavailable.';
+      }
       if (isDaily) void loadDailyLeaderboard('daily-board-inline', run.day.id);
       else if (soloBoard.open) void loadSoloLeaderboard();
     } catch (error) {

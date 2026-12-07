@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.8.1">
-<script src="qrcode.js?v=3.8.1" defer></script>
-<script src="supabase.js?v=3.8.1" defer></script>
-<script src="account.js?v=3.8.1" defer></script>
-<script src="versus.js?v=3.8.1" defer></script>
-<script src="spiel.js?v=3.8.1" defer></script>
+<link rel="stylesheet" href="style.css?v=3.9.0">
+<script src="qrcode.js?v=3.9.0" defer></script>
+<script src="supabase.js?v=3.9.0" defer></script>
+<script src="account.js?v=3.9.0" defer></script>
+<script src="versus.js?v=3.9.0" defer></script>
+<script src="spiel.js?v=3.9.0" defer></script>
 </head>
 <body>
 <header class="top">
@@ -167,7 +167,7 @@
         <p id="board-countdown" role="status" hidden></p>
       </div>
       <div class="legend"><span><i class="start"></i> Start</span><span id="hint-key"><i class="possible"></i> Legal move</span><span><b class="pawn-glyph pawn-key" aria-hidden="true"></b> Pawn</span><span><i class="fragile"></i> Single-use</span><span id="opponent-key" hidden><i class="opponent"></i> Opponent</span><span><i class="goal"></i> Finish</span></div>
-      <details id="solo-board" class="panel" hidden>
+      <details id="solo-board" class="panel" open hidden>
         <summary>Map leaderboard · Top 10</summary>
         <p id="solo-board-status" role="status"></p>
         <ol id="solo-board-players"></ol>
@@ -297,12 +297,17 @@
   </dialog>
   <dialog id="leaderboard-dialog" aria-labelledby="leaderboard-title">
     <div class="account-head">
-      <h2 id="leaderboard-title">Elo leaderboard</h2>
+      <h2 id="leaderboard-title">Leaderboards</h2>
       <form method="dialog"><button class="secondary" aria-label="Close leaderboard">×</button></form>
+    </div>
+    <div class="versus-actions" id="leaderboard-modes" role="group" aria-label="Leaderboard type">
+      <button type="button" class="secondary" data-board="elo" aria-pressed="true">Elo</button>
+      <button type="button" class="secondary" data-board="solo" aria-pressed="false">Solo first places</button>
+      <button type="button" class="secondary" data-board="daily" aria-pressed="false">Daily first places</button>
     </div>
     <p id="leaderboard-status" role="status"></p>
     <table id="leaderboard-table" hidden>
-      <thead><tr><th>Rank</th><th>Player</th><th>Elo</th><th>Games</th></tr></thead>
+      <thead><tr><th>Rank</th><th>Player</th><th id="leaderboard-value">Elo</th><th id="leaderboard-games">Games</th></tr></thead>
       <tbody id="leaderboard-players"></tbody>
     </table>
   </dialog>

@@ -335,3 +335,6 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 .profile-gold dd { color: var(--gold); }
 .profile-silver dd { color: #d2ded9; }
 .profile-bronze dd { color: #e5a678; }
+
+#leaderboard-modes { margin: 8px 0 12px; }
+#leaderboard-modes [aria-pressed="true"] { border-color: var(--lime); color: var(--lime); }
