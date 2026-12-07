@@ -303,3 +303,11 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #daily-board-inline ol { padding-inline-start: 1.5em; }
 #daily-board-inline li { padding: 4px; }
 #daily-board-inline time { margin-inline-start: 10px; color: var(--lime); }
+
+#solo-map-options { margin-top: 10px; }
+#solo-map-options summary, #solo-map-info summary { width: fit-content; color: var(--muted); font-size: .79rem; cursor: pointer; }
+#solo-board { margin: 8px; }
+#solo-board summary { cursor: pointer; font-weight: 650; }
+#solo-board-status:empty { display: none; }
+#solo-board-players { margin: 8px 0 0; padding-inline-start: 1.5em; }
+#solo-board-players time { margin-inline-start: 10px; color: var(--lime); }

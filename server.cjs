@@ -4,7 +4,7 @@ const {networkInterfaces} = require('node:os');
 const {createReadStream} = require('node:fs');
 const {stat} = require('node:fs/promises');
 const {join} = require('node:path');
-const {makeCourse, neighbors, dailyChallenge, enemyPatrol, sizes} = require('./app/spiel.js');
+const {makeCourse, neighbors, dailyChallenge, enemyPatrol, sizes, soloPatrolFor, parseMapId, mapId} = require('./app/spiel.js');
 
 const types = {
   'web-paket.html': 'text/html; charset=utf-8',
@@ -21,6 +21,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   const rooms = new Map();
   const searches = new Map();
   const dailyRuns = new Map();
+  const soloRuns = new Map();
 
   function respond(res, status, data) {
     res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
@@ -359,62 +360,85 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     room.revision++;
   }
 
-  async function handleDaily(data, req) {
-    if (!ratingsEnabled) return [503, {error: 'The daily leaderboard is not configured yet.'}];
-    if (data.action === 'daily-start') {
+  function validateRun(run, moves, received) {
+    if (!Array.isArray(moves) || !moves.length || moves.length > 512) return 'The run contains invalid moves.';
+    const course = makeCourse(run.day?.seed ?? run.map.seed, run.map?.size ?? 'large', true);
+    const available = new Set(course.platforms);
+    const pawns = new Set(course.pawns);
+    let cell = course.start;
+    const {piece, patrol} = run.map ? soloPatrolFor(course, run.map.seed) : {patrol: []};
+    const interval = piece === 'queen' ? 750 : 1100;
+    let lastStep = -1;
+    let previousAt = 0;
+    for (const [index, move] of moves.entries()) {
+      if (run.map && (!Array.isArray(move) || move.length !== 2)) return 'The run contains invalid moves.';
+      const [next, at] = run.map ? move : [move, 0];
+      if (!Number.isInteger(at) || at < previousAt || at > received - run.start + 1500) {
+        return 'The run contains invalid jump times.';
+      }
+      previousAt = at;
+      const step = Math.floor(at / interval);
+      if (patrol.length) {
+        for (let tick = Math.max(lastStep + 1, step - patrol.length + 1); tick <= step; tick++) {
+          if (patrol[tick % patrol.length] === cell) cell = course.start;
+        }
+      }
+      lastStep = step;
+      if (!available.has(next) || !neighbors(cell, course).includes(next)) return 'The run contains an invalid jump.';
+      if (course.fragile.has(cell)) available.delete(cell);
+      cell = patrol[step % patrol.length] === next ? course.start : next;
+      pawns.delete(cell);
+      if (cell === course.goal && !pawns.size && index < moves.length - 1) return 'The finish was already reached.';
+    }
+    return cell === course.goal && !pawns.size ? null : 'The run is incomplete.';
+  }
+
+  async function handleTimedRun(data, req) {
+    const solo = data.action.startsWith('solo-');
+    const runs = solo ? soloRuns : dailyRuns;
+    if (!ratingsEnabled) return [503, {error: 'The leaderboard is not configured yet.'}];
+    if (data.action.endsWith('-start')) {
+      const map = solo && typeof data.map === 'string' ? parseMapId(data.map) : null;
+      if (solo && !map) return [400, {error: 'Invalid map ID.'}];
       const identity = await verifiedIdentity(req);
       if (identity.error) return [identity.status, {error: identity.error}];
       const now = Date.now();
-      for (const [ticket, run] of dailyRuns) {
-        if (run.expires < now || run.account === identity.id) dailyRuns.delete(ticket);
+      for (const [ticket, run] of runs) {
+        if (run.expires < now || run.account === identity.id && run.timeMs === undefined) runs.delete(ticket);
       }
-      if (dailyRuns.size >= 1000) return [503, {error: 'Too many daily races are running.'}];
-      const day = dailyChallenge(new Date(now));
+      if (runs.size >= 1000) return [503, {error: 'Too many timed runs are active.'}];
+      const day = solo ? null : dailyChallenge(new Date(now));
+      const start = now + 3000;
       const ticket = randomBytes(24).toString('hex');
-      dailyRuns.set(ticket, {account: identity.id, name: identity.user_metadata?.display_name || '',
-        day, start: now + 3000, expires: now + 30 * 60_000});
-      return [200, {ticket, day, now, start: now + 3000}];
+      runs.set(ticket, {account: identity.id, name: identity.user_metadata?.display_name || '',
+        day, map, start, expires: now + 30 * 60_000});
+      return [200, {ticket, day, now, start}];
     }
 
-    const run = dailyRuns.get(data.ticket);
-    if (!run || run.expires < Date.now()) return [404, {error: 'This run expired.'}];
-    if (Date.now() < run.start) return [409, {error: 'The daily race has not started yet.'}];
+    const run = runs.get(data.ticket);
+    const received = Date.now();
+    if (!run || run.expires < received) return [404, {error: 'This run expired.'}];
+    if (received < run.start) return [409, {error: 'The race has not started yet.'}];
     if (run.timeMs === undefined) {
-      if (!Array.isArray(data.moves) || !data.moves.length || data.moves.length > 512) {
-        return [400, {error: 'The run contains invalid moves.'}];
-      }
-      const course = makeCourse(run.day.seed, 'large', true);
-      const available = new Set(course.platforms);
-      const pawns = new Set(course.pawns);
-      let cell = course.start;
-      for (const [index, next] of data.moves.entries()) {
-        if (!available.has(next) || !neighbors(cell, course).includes(next)) {
-          return [400, {error: 'The run contains an invalid jump.'}];
-        }
-        if (course.fragile.has(cell)) available.delete(cell);
-        cell = next;
-        pawns.delete(cell);
-        if (cell === course.goal && pawns.size === 0 && index < data.moves.length - 1) {
-          return [400, {error: 'The finish was already reached.'}];
-        }
-      }
-      if (cell !== course.goal || pawns.size) return [400, {error: 'The run is incomplete.'}];
-      run.timeMs = Math.max(1, Date.now() - run.start);
+      const error = validateRun(run, data.moves, received);
+      if (error) return [400, {error}];
+      run.timeMs = Math.max(1, received - run.start);
     }
     try {
-      const best = await ratingsRequest('rpc/sprungwerk_submit_daily', {
+      const best = await ratingsRequest(solo ? 'rpc/sprungwerk_submit_solo' : 'rpc/sprungwerk_submit_daily', {
         p_account: run.account, p_name: typeof run.name === 'string' ? run.name : '',
-        p_day: run.day.id, p_time_ms: run.timeMs
+        ...(solo ? {p_map_id: mapId(run.map.size, run.map.seed)} : {p_day: run.day.id}), p_time_ms: run.timeMs
       });
+      run.expires = Math.min(run.expires, received + 60_000);
       return [200, {timeMs: run.timeMs, best}];
     } catch {
-      return [503, {error: 'Could not save your daily time.'}];
+      return [503, {error: 'Could not save your time.'}];
     }
   }
 
   async function handle(data, req) {
     const {action, code, token} = data;
-    if (action === 'daily-start' || action === 'daily-finish') return handleDaily(data, req);
+    if (['daily-start', 'daily-finish', 'solo-start', 'solo-finish'].includes(action)) return handleTimedRun(data, req);
     if (['quick-search', 'quick-guest', 'quick-state', 'quick-cancel'].includes(action)) return handleSearch(data, req);
     if (action === 'create') {
       if (!Object.hasOwn(sizes, data.size)) return [400, {error: 'Invalid course size.'}];
@@ -590,7 +614,8 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   }
 
   async function route(req, res) {
-    const path = new URL(req.url, 'http://localhost').pathname;
+    const url = new URL(req.url, 'http://localhost');
+    const path = url.pathname;
     if (path === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) {
       return respond(res, 200, {ok: true});
     }
@@ -599,6 +624,18 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       if (identity.error) return respond(res, identity.status, {error: identity.error});
       const {elo} = await publicProfile(identity);
       return respond(res, 200, {elo});
+    }
+    if (path === '/api/solo-leaderboard' && req.method === 'GET') {
+      const map = parseMapId(url.searchParams.get('map') || '');
+      if (!map) return respond(res, 400, {error: 'Invalid map ID.'});
+      if (!ratingsEnabled) return respond(res, 503, {error: 'The leaderboard is not configured yet.'});
+      try {
+        const players = await ratingsRequest('sprungwerk_solo_times?select=display_name,time_ms&map_id=eq.' +
+          mapId(map.size, map.seed) + '&order=time_ms.asc,account_id.asc&limit=10');
+        return respond(res, 200, {players});
+      } catch {
+        return respond(res, 503, {error: 'The leaderboard is currently unavailable.'});
+      }
     }
     if (path === '/api/daily-leaderboard' && req.method === 'GET') {
       if (!ratingsEnabled) return respond(res, 503, {error: 'The daily leaderboard is not configured yet.'});
@@ -631,7 +668,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       let length = 0;
       for await (const chunk of req) {
         length += chunk.length;
-        if (length > 4096) return respond(res, 413, {error: 'Request too large.'});
+        if (length > 8192) return respond(res, 413, {error: 'Request too large.'});
         chunks.push(chunk);
       }
       let data;

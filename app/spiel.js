@@ -6,7 +6,6 @@ const sizes = {
   large: {width: 13, height: 9, count: 46, walks: 24, minSteps: 7, maxSteps: 14, pawnCount: 3, fragileCount: 3, limits: [5, 8, 12]},
   extra: {width: 17, height: 11, count: 70, walks: 36, minSteps: 9, maxSteps: 18, pawnCount: 5, fragileCount: 5, limits: [7, 11, 16]}
 };
-const names = ['Moss Ridge', 'Windy Edge', 'Green Gorge', 'Fern Islands', 'Misty Heights', 'Stone Arch'];
 const offsets = [[1,2], [2,1], [2,-1], [1,-2], [-1,-2], [-2,-1], [-2,1], [-1,2]];
 
 function neighbors(cell, {width, height} = sizes.medium) {
@@ -174,7 +173,27 @@ function dailyChallenge(date = new Date()) {
     seed: Number(year + month + day)};
 }
 
-if (typeof module !== 'undefined') module.exports = {makeCourse, neighbors, distances, dailyChallenge, enemyPatrol, sizes};
+const maxSoloSeed = 0xffffffff;
+const mapId = (size, seed) => 'v1-' + size + '-' + seed;
+function parseMapId(value) {
+  const match = /^v1-(small|medium|large|extra)-([1-9][0-9]{0,9})$/i.exec(value.trim());
+  if (!match || Number(match[2]) > maxSoloSeed) return null;
+  return {size: match[1].toLowerCase(), seed: Number(match[2])};
+}
+
+function soloPatrolFor(course, seed) {
+  if (seed % 3 !== 0) return {piece: null, patrol: []};
+  const figures = ['rook', 'bishop', 'king', 'queen'];
+  const first = (seed / 3 - 1) % figures.length;
+  for (let index = 0; index < figures.length; index++) {
+    const piece = figures[(first + index) % figures.length];
+    const patrol = enemyPatrol(course, piece);
+    if (patrol.length) return {piece, patrol};
+  }
+  return {piece: null, patrol: []};
+}
+
+if (typeof module !== 'undefined') module.exports = {makeCourse, neighbors, distances, dailyChallenge, enemyPatrol, sizes, soloPatrolFor, parseMapId, mapId};
 
 if (typeof document !== 'undefined') {
   const get = id => document.getElementById(id);
@@ -186,8 +205,6 @@ if (typeof document !== 'undefined') {
   };
   const savedSize = read('sprungwerk.size');
   let sizeName = Object.hasOwn(sizes, savedSize) ? savedSize : 'medium';
-  const levels = read('sprungwerk.levels') || {};
-  const savedLevel = read('sprungwerk.level');
   const recordsKey = 'sprungwerk.mobileEditionRecords';
   const records = read(recordsKey) || {};
   const ghostsKey = 'sprungwerk.portraitGhosts';
@@ -209,28 +226,25 @@ if (typeof document !== 'undefined') {
   ghostMarker.hidden = true;
   let recording, ghostRun, ghostIndex;
   let showHints = read('sprungwerk.moveHints') !== false;
+  let usedHints = showHints;
   const hintsToggle = get('hints-toggle');
   const medalTimes = (limits, hints) => limits.map((seconds, index) => seconds + (hints ? 0 : index + 2));
-  levels.medium ??= savedLevel;
-  const maxSoloSeed = 0xffffffff;
   const countdownMs = 3000;
-  const currentLevel = () => {
-    const saved = levels[sizeName];
-    return Number.isInteger(saved) && saved > 0 && saved <= maxSoloSeed ? saved : 1;
-  };
+  const randomSoloSeed = () => Math.floor(Math.random() * 9999) + 1;
   const mapInput = get('solo-map-id');
   const mapLink = get('solo-map-link');
+  const mapInfo = get('solo-map-info');
   const boardCountdown = get('board-countdown');
   const dailyBoard = get('daily-board-inline');
-  const mapId = (size, seed) => 'v1-' + size + '-' + seed;
-  function parseMapId(value) {
-    const match = /^v1-(small|medium|large|extra)-([1-9][0-9]{0,9})$/i.exec(value.trim());
-    if (!match || Number(match[2]) > maxSoloSeed) return null;
-    return {size: match[1].toLowerCase(), seed: Number(match[2])};
-  }
+  const soloBoard = get('solo-board');
+  const soloBoardStatus = get('solo-board-status');
+  const soloBoardPlayers = get('solo-board-players');
   const runResult = get('run-result');
   const dailyResult = get('run-result-daily');
-  let level = currentLevel();
+  let level = 1;
+  let soloRun = null;
+  let soloMoves = [];
+  let soloBoardRequest = 0;
   let daily = null;
   let dailyRun = null;
   let runGeneration = 0;
@@ -255,7 +269,7 @@ if (typeof document !== 'undefined') {
   let versusController;
   const recordId = () => {
     const track = daily ? 'large:daily:' + daily.id : sizeName + ':' + level;
-    return track + (soloEnemy ? ':' + soloEnemy : '') + (soloHintsEnabled() ? ':guided' : ':plain');
+    return track + (soloEnemy ? ':' + soloEnemy : '') + (usedHints ? ':guided' : ':plain');
   };
   let course, position, moves, started, elapsed, finished, medal, frame, remainingPawns, available;
 
@@ -266,10 +280,10 @@ if (typeof document !== 'undefined') {
       pad(Math.floor(centiseconds / 100) % 60) + '.' + pad(centiseconds % 100);
   }
 
-  const soloHintsEnabled = () => daily ? true : showHints;
+  const soloHintsEnabled = () => showHints;
 
   function medalLimits() {
-    const [gold, silver, bronze] = medalTimes(course.limits, soloHintsEnabled());
+    const [gold, silver, bronze] = medalTimes(course.limits, usedHints);
     return [
       {name: 'Gold', color: '#ffd180', seconds: gold},
       {name: 'Silver', color: '#d2ded9', seconds: silver},
@@ -370,6 +384,43 @@ if (typeof document !== 'undefined') {
     return result;
   }
 
+  async function saveSolo(run, route, generation) {
+    try {
+      const result = await dailyRequest('solo-finish', {ticket: run.ticket, moves: route});
+      if (generation !== runGeneration) return;
+      dailyResult.textContent = 'Ranked time ' + format(result.timeMs) + ' · Map best ' + format(result.best);
+      if (soloBoard.open) void loadSoloLeaderboard();
+    } catch (error) {
+      if (generation === runGeneration) dailyResult.textContent = error.message;
+    }
+  }
+
+  async function loadSoloLeaderboard() {
+    const attempt = ++soloBoardRequest;
+    const id = mapId(sizeName, level);
+    soloBoardPlayers.replaceChildren();
+    soloBoardStatus.textContent = 'Loading leaderboard…';
+    try {
+      const response = await fetch('/api/solo-leaderboard?map=' + id, {signal: AbortSignal.timeout(6000)});
+      const {players, error} = await response.json();
+      if (!response.ok) throw new Error(error);
+      if (attempt !== soloBoardRequest) return;
+      soloBoardStatus.textContent = players.length ? '' : 'No ranked times yet.';
+      for (const player of players) {
+        const row = document.createElement('li');
+        const time = document.createElement('time');
+        time.textContent = format(player.time_ms);
+        row.append(player.display_name, time);
+        soloBoardPlayers.append(row);
+      }
+    } catch (error) {
+      if (attempt === soloBoardRequest) soloBoardStatus.textContent = error.message;
+    }
+  }
+  soloBoard.addEventListener('toggle', () => {
+    if (soloBoard.open && !soloBoard.hidden) void loadSoloLeaderboard();
+  });
+
   async function saveDaily(run, route, generation) {
     try {
       const result = await dailyRequest('daily-finish', {ticket: run.ticket, moves: route});
@@ -458,10 +509,10 @@ if (typeof document !== 'undefined') {
 
   function render(focusCell) {
     const hints = versus ? race.hints : soloHintsEnabled();
-    get('course').textContent = versus ? 'Live race' : daily ? 'Daily race' : names[(level - 1) % names.length];
+    get('course').textContent = versus ? 'Live race' : daily ? 'Daily race' : '';
     get('level').textContent = versus ? '' : daily ? daily.label : 'Course ' + level;
-    mapLink.hidden = versus || Boolean(daily);
-    if (!mapLink.hidden) {
+    mapInfo.hidden = versus || Boolean(daily);
+    if (!mapInfo.hidden) {
       const id = mapId(sizeName, level);
       mapLink.textContent = id;
       mapLink.href = '?map=' + id;
@@ -471,7 +522,7 @@ if (typeof document !== 'undefined') {
     get('size').disabled = versus || Boolean(daily);
     get('size').hidden = Boolean(daily);
     get('new').hidden = versus || Boolean(daily);
-    hintsToggle.disabled = Boolean(dailyRun) && !versus;
+    hintsToggle.disabled = versus;
     hintsToggle.setAttribute('aria-pressed', String(hints));
     get('hints-state').textContent = hints ? 'On' : 'Off';
     get('hint-key').hidden = !hints;
@@ -557,18 +608,19 @@ if (typeof document !== 'undefined') {
   }
 
   function jump(cell, fromKeyboard) {
-    if (!versus && (countdown || advanceSoloEnemy(performance.now()))) return;
+    const now = performance.now();
+    if (!versus && (countdown || advanceSoloEnemy(now))) return;
     if (finished || !available.has(cell) || !neighbors(position, course).includes(cell)) return;
     if (versus) {
       if (raceReady) versusController.move(cell, fromKeyboard);
       return;
     }
     if (course.fragile.has(position)) available.delete(position);
-    const now = performance.now();
     const hit = cell === soloEnemyCell(now);
     position = hit ? course.start : cell;
     elapsed = now - started;
     recording.push({cell: position, at: elapsed});
+    if (soloRun) soloMoves.push([cell, Math.floor(elapsed)]);
     moves++;
     remainingPawns.delete(position);
     get('status').textContent = hit ? 'A red piece caught you. Back to the start!' : '';
@@ -600,9 +652,10 @@ if (typeof document !== 'undefined') {
       get('run-result-title').textContent = daily ? 'Daily race complete!' : 'Course complete!';
       get('run-result-stats').textContent = format(elapsed) + ' · ' + moves + (moves === 1 ? ' jump' : ' jumps') + (medal ? ' · ' + medal : ' · No medal');
       get('run-next').hidden = Boolean(daily) || level >= maxSoloSeed;
-      dailyResult.hidden = !dailyRun;
-      dailyResult.textContent = dailyRun ? 'Saving your time…' : '';
+      dailyResult.hidden = !(dailyRun || soloRun);
+      dailyResult.textContent = dailyResult.hidden ? '' : 'Saving your time…';
       if (!runResult.open) runResult.show();
+      if (soloRun) void saveSolo(soloRun, soloMoves, runGeneration);
       if (dailyRun) void saveDaily(dailyRun, recording.slice(1).map(move => move.cell), runGeneration);
     }
     render(fromKeyboard && !finished);
@@ -613,31 +666,25 @@ if (typeof document !== 'undefined') {
     runGeneration++;
     if (runResult.open) runResult.close();
     document.body.classList.toggle('solo-live', startClock);
-    dailyRun = officialRun;
+    dailyRun = daily ? officialRun : null;
+    soloRun = daily ? null : officialRun;
+    soloMoves = [];
+    soloBoardRequest++;
+    soloBoard.hidden = !(startClock && !daily && !versus);
     countdown = startClock && delay > 0;
     paintCountdown(countdown ? delay : 0);
     dailyBoard.hidden = !(daily && officialRun);
     course = daily ? makeCourse(daily.seed, 'large', true) : makeCourse(level, sizeName, true);
-    soloEnemy = null;
-    soloPatrol = [];
+    const enemy = daily ? {piece: null, patrol: []} : soloPatrolFor(course, level);
+    soloEnemy = enemy.piece;
+    soloPatrol = enemy.patrol;
     soloPatrolTick = -1;
-    if (!daily && level % 3 === 0) {
-      const figures = Object.keys(enemySymbols);
-      const first = (level / 3 - 1) % figures.length;
-      for (let i = 0; i < figures.length; i++) {
-        const piece = figures[(first + i) % figures.length];
-        const patrol = enemyPatrol(course, piece);
-        if (!patrol.length) continue;
-        soloEnemy = piece;
-        soloPatrol = patrol;
-        break;
-      }
-    }
     placeEnemy(null);
     placeExtraFigures([]);
     position = course.start;
     available = new Set(course.platforms);
     recording = [{cell: position, at: 0}];
+    usedHints = showHints;
     ghostRun = ghosts[recordId()];
     ghostIndex = 0;
     moves = 0;
@@ -648,23 +695,54 @@ if (typeof document !== 'undefined') {
     get('status').textContent = '';
     render(false);
     started = performance.now() + delay;
+    if (!soloBoard.hidden && soloBoard.open) void loadSoloLeaderboard();
     if (startClock) frame = requestAnimationFrame(tick);
+  }
+
+  async function prepareSolo(size = sizeName, seed = level) {
+    const generation = ++runGeneration;
+    let run = null;
+    let delay = countdownMs;
+    try {
+      await window.sprungwerkAccountReady;
+      if (generation !== runGeneration) return;
+      const token = await window.sprungwerkAccount?.accessToken();
+      if (generation !== runGeneration) return;
+      if (token) {
+        const sent = performance.now();
+        run = await dailyRequest('solo-start', {map: mapId(size, seed)}, token);
+        delay = Math.max(0, run.start - run.now - (performance.now() - sent) / 2);
+      }
+    } catch {
+      // The local run can still start if the ranking service is unavailable.
+    }
+    if (generation !== runGeneration || versus || daily) return;
+    sizeName = size;
+    level = seed;
+    sizePicker.value = size;
+    write('sprungwerk.size', size);
+    get('solo-setup').hidden = true;
+    get('game-layout').hidden = false;
+    reset(true, delay, run);
+    window.scrollTo(0, 0);
   }
 
   hintsToggle.addEventListener('click', () => {
     showHints = !showHints;
     write('sprungwerk.moveHints', showHints);
-    reset();
+    if (!finished && (countdown || showHints && !usedHints)) {
+      usedHints = showHints;
+      ghostRun = ghosts[recordId()];
+      ghostIndex = 0;
+    }
+    render(false);
   });
   const sizePicker = get('size');
   sizePicker.value = sizeName;
   sizePicker.addEventListener('change', () => {
-    sizeName = sizePicker.value;
-    write('sprungwerk.size', sizeName);
-    level = currentLevel();
-    reset();
+    void prepareSolo(sizePicker.value, randomSoloSeed());
   });
-  const restartRun = () => daily ? startDaily() : reset();
+  const restartRun = () => daily ? startDaily() : prepareSolo();
   get('restart').addEventListener('click', restartRun);
   get('run-retry').addEventListener('click', restartRun);
   get('run-next').addEventListener('click', () => get('new').click());
@@ -744,10 +822,7 @@ if (typeof document !== 'undefined') {
   }
   get('new').addEventListener('click', () => {
     if (level >= maxSoloSeed) return;
-    level++;
-    levels[sizeName] = level;
-    write('sprungwerk.levels', levels);
-    reset();
+    void prepareSolo(sizeName, level + 1);
   });
   if (location.protocol === 'https:') {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -817,17 +892,10 @@ if (typeof document !== 'undefined') {
     startSolo(map.size, map.seed);
   });
 
-  function startSolo(size, seed) {
-    sizeName = size;
-    sizePicker.value = sizeName;
+  function startSolo(size, seed = randomSoloSeed()) {
     showHints = soloHints.checked;
-    level = seed ?? currentLevel();
-    write('sprungwerk.size', sizeName);
     write('sprungwerk.moveHints', showHints);
-    get('solo-setup').hidden = true;
-    get('game-layout').hidden = false;
-    reset();
-    window.scrollTo(0, 0);
+    void prepareSolo(size, seed);
   }
 
   reset(false);
@@ -842,6 +910,8 @@ if (typeof document !== 'undefined') {
       dailyRun = null;
       paintCountdown(0);
       dailyBoard.hidden = true;
+      soloBoard.hidden = true;
+      soloBoardRequest++;
       race = null;
       raceReady = false;
       enemyMarker.hidden = true;
@@ -921,6 +991,9 @@ if (typeof document !== 'undefined') {
   if (!versus) {
     showSetup('solo');
     const sharedMap = parseMapId(new URLSearchParams(location.search).get('map') || '');
-    if (sharedMap) mapInput.value = mapId(sharedMap.size, sharedMap.seed);
+    if (sharedMap) {
+      get('solo-map-options').open = true;
+      mapInput.value = mapId(sharedMap.size, sharedMap.seed);
+    }
   }
 }
