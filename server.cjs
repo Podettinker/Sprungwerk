@@ -623,6 +623,19 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     if (path === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) {
       return respond(res, 200, {ok: true});
     }
+    if (path === '/api/account-achievements' && req.method === 'GET') {
+      const identity = await verifiedIdentity(req);
+      if (identity.error) return respond(res, identity.status, {error: identity.error});
+      if (ratingsEnabled) {
+        try {
+          const firstPlaces = await ratingsRequest('rpc/sprungwerk_solo_first_places', {p_account: identity.id});
+          return respond(res, 200, {firstPlaces});
+        } catch {
+          // The SQL function may still need to be installed.
+        }
+      }
+      return respond(res, 503, {error: 'Map standings are unavailable.'});
+    }
     if (path === '/api/account-rating' && req.method === 'GET') {
       const identity = await verifiedIdentity(req);
       if (identity.error) return respond(res, identity.status, {error: identity.error});

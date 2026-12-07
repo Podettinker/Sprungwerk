@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.7.0">
-<script src="qrcode.js?v=3.7.0" defer></script>
-<script src="supabase.js?v=3.7.0" defer></script>
-<script src="account.js?v=3.7.0" defer></script>
-<script src="versus.js?v=3.7.0" defer></script>
-<script src="spiel.js?v=3.7.0" defer></script>
+<link rel="stylesheet" href="style.css?v=3.8.0">
+<script src="qrcode.js?v=3.8.0" defer></script>
+<script src="supabase.js?v=3.8.0" defer></script>
+<script src="account.js?v=3.8.0" defer></script>
+<script src="versus.js?v=3.8.0" defer></script>
+<script src="spiel.js?v=3.8.0" defer></script>
 </head>
 <body>
 <header class="top">
@@ -24,7 +24,6 @@
     <button id="leaderboard-open" class="secondary" type="button">Leaderboard</button>
   </nav>
   <div class="top-actions">
-    <div class="records" id="records"></div>
     <span id="account-elo" hidden></span>
     <button id="account-toggle" class="secondary" type="button" hidden>Log in</button>
   </div>
@@ -82,7 +81,7 @@
             <label>Map size
               <select id="versus-size">
                 <option value="small">Small</option><option value="medium" selected>Medium</option>
-                <option value="large">Large</option><option value="extra">Extra large</option>
+                <option value="large">Large</option><option value="extra">Very large</option>
               </select>
             </label>
             <label>First to
@@ -156,10 +155,10 @@
         <details id="solo-map-info" hidden><summary>Map ID</summary><a id="solo-map-link"></a></details>
         <label for="size">Size</label>
         <select id="size" aria-label="Course size">
-          <option value="small">Small · 5 × 7</option>
-          <option value="medium">Medium · 7 × 9</option>
-          <option value="large">Large · 9 × 13</option>
-          <option value="extra">Extra large · 11 × 17</option>
+          <option value="small">Small</option>
+          <option value="medium">Medium</option>
+          <option value="large">Large</option>
+          <option value="extra">Very large</option>
         </select>
         <button id="new" class="secondary" hidden>Next course →</button>
       </div></div>
@@ -256,6 +255,16 @@
     <div id="account-profile" hidden>
       <p id="account-identity"></p>
       <p id="account-profile-elo" hidden></p>
+      <section class="profile-stats" aria-labelledby="profile-stats-title">
+        <h3 id="profile-stats-title">Achievements</h3>
+        <dl>
+          <div class="profile-gold"><dt>Gold</dt><dd id="profile-gold">0</dd></div>
+          <div class="profile-silver"><dt>Silver</dt><dd id="profile-silver">0</dd></div>
+          <div class="profile-bronze"><dt>Bronze</dt><dd id="profile-bronze">0</dd></div>
+          <div><dt>Solo maps at #1</dt><dd id="profile-first" aria-live="polite">—</dd></div>
+        </dl>
+        <p>Medals earned on this browser.</p>
+      </section>
       <form id="account-name-form" class="account-form">
         <label for="account-name">Display name</label>
         <input id="account-name" type="text" autocomplete="nickname" minlength="2" maxlength="24" required>

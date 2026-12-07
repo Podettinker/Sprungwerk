@@ -79,6 +79,9 @@ window.sprungwerkAccountReady = (async function installAccount() {
 
   function showUser(next, token) {
     user = next || null;
+    sessionToken = token || null;
+    if (dialog.open) void loadAchievements();
+    else achievementRequest++;
     if (loadedAccount !== (user?.id ?? null)) {
       loadedAccount = user?.id ?? null;
       eloRequest++;
@@ -121,6 +124,45 @@ window.sprungwerkAccountReady = (async function installAccount() {
     } finally {
       button.disabled = false;
     }
+  }
+
+  let achievementRequest = 0;
+  let sessionToken = null;
+
+  async function loadAchievements() {
+    const attempt = ++achievementRequest;
+    if (typeof medalTotals === 'undefined') {
+      await new Promise(resolve => document.addEventListener('DOMContentLoaded', resolve, {once: true}));
+      if (attempt !== achievementRequest) return;
+    }
+    let records = {};
+    try {
+      records = JSON.parse(localStorage.getItem('sprungwerk.mobileEditionRecords')) || {};
+    } catch {
+      // The profile remains available without local records.
+    }
+    const totals = medalTotals(records);
+    for (const [index, color] of ['gold', 'silver', 'bronze'].entries()) {
+      get('profile-' + color).textContent = totals[index];
+    }
+    const first = get('profile-first');
+    first.textContent = '—';
+    if (!user || !sessionToken) return;
+    try {
+      const response = await fetch('/api/account-achievements', {
+        headers: {Authorization: 'Bearer ' + sessionToken}, signal: AbortSignal.timeout(6000)
+      });
+      const {firstPlaces} = await response.json();
+      if (!response.ok || !Number.isInteger(firstPlaces)) throw new Error();
+      if (attempt === achievementRequest) first.textContent = firstPlaces;
+    } catch {
+      if (attempt === achievementRequest) first.textContent = 'Unavailable';
+    }
+  }
+
+  function openAccount() {
+    if (!dialog.open) dialog.showModal();
+    if (user) void loadAchievements();
   }
 
   function finishLogin() {
@@ -167,14 +209,12 @@ window.sprungwerkAccountReady = (async function installAccount() {
       const {data} = await client.auth.getSession();
       return data.session?.access_token ?? null;
     },
-    open() { if (!dialog.open) dialog.showModal(); }
+    open: openAccount
   };
   window.dispatchEvent(new Event('sprungwerk-account-ready'));
   for (const trigger of triggers) {
     trigger.hidden = invited;
-    trigger.addEventListener('click', () => {
-      if (!dialog.open) dialog.showModal();
-    });
+    trigger.addEventListener('click', openAccount);
   }
   if (invited) {
     const button = get('invite-account');
@@ -258,7 +298,7 @@ window.sprungwerkAccountReady = (async function installAccount() {
   });
 
   if (callback) {
-    dialog.showModal();
+    openAccount();
     status.textContent = 'Checking login…';
     const {data, error} = await client.auth.getSession();
     status.textContent = error || callbackError || !data.session

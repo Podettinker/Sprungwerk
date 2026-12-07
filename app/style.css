@@ -11,7 +11,6 @@ body { margin: 0; background: var(--bg); color: var(--ink); }
 .brand span { color: var(--lime); font-size: 1.65rem; vertical-align: middle; margin-right: 7px; }
 .top-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px 13px; flex-wrap: wrap; }
 #daily-toggle { color: var(--lime); white-space: nowrap; }
-.records { font-size: .81rem; color: var(--muted); text-align: right; }
 main { width: min(1120px, 91vw); margin: 0 auto; padding: 36px 0 24px; }
 .intro { display:flex; justify-content:space-between; align-items:end; gap: 25px; padding-bottom: 24px; }
 .intro > p { max-width: 290px; color: var(--muted); margin: 0 0 4px; line-height: 1.5; }
@@ -147,7 +146,7 @@ footer { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 .enemy-marker[hidden] { display: none; }
 body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 .versus-live .top { min-height: 0; padding-block: 4px; }
-.versus-live .top .records, .versus-live .intro, .versus-live main > footer, .versus-live #status,
+.versus-live .intro, .versus-live main > footer, .versus-live #status,
 .versus-live #game-layout > aside, .versus-live .arena-head, .versus-live .legend { display: none; }
 .versus-live main { width: min(1120px, 98vw); padding: 5px 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 5px; }
 .versus-live #versus { position: static; margin: 0; padding: 6px 10px; }
@@ -281,7 +280,6 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
   .solo-live .course-controls { gap: 5px; }
   .solo-live .course-controls .secondary, .solo-live .clock .secondary { padding: 5px 8px; }
 
-  .solo-live .top .records { display: none; }
   .solo-live .board { width: min(96%, calc(max(210px, 100dvh - 285px) * var(--columns) / var(--rows))); }
 }
 
@@ -327,3 +325,13 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
   #versus-host-settings > .versus-actions { grid-column: 1 / -1; }
   .room-settings-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 115px), 1fr)); }
 }
+
+.profile-stats { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.profile-stats h3 { margin: 0 0 8px; font-size: .9rem; }
+.profile-stats dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(75px, 1fr)); gap: 8px; }
+.profile-stats dt, .profile-stats p { color: var(--muted); font-size: .77rem; }
+.profile-stats dd { margin: 2px 0 0; font-weight: 750; font-variant-numeric: tabular-nums; }
+.profile-stats p { margin: 8px 0 0; }
+.profile-gold dd { color: var(--gold); }
+.profile-silver dd { color: #d2ded9; }
+.profile-bronze dd { color: #e5a678; }

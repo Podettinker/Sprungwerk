@@ -178,6 +178,18 @@ function dailyChallenge(date = new Date()) {
     seed: Number(year + month + day)};
 }
 
+const medalTimes = (limits, hints) => limits.map((seconds, index) => seconds + (hints ? 0 : index + 2));
+function medalTotals(records) {
+  const totals = [0, 0, 0];
+  for (const [id, ms] of Object.entries(records)) {
+    const size = id.split(':')[0];
+    if (!Object.hasOwn(sizes, size) || !Number.isFinite(ms) || ms < 0) continue;
+    const rank = medalTimes(sizes[size].limits, id.endsWith(':guided')).findIndex(seconds => ms <= seconds * 1000);
+    if (rank !== -1) totals[rank]++;
+  }
+  return totals;
+}
+
 const maxSoloSeed = 0xffffffff;
 const mapId = (size, seed) => 'v1-' + size + '-' + seed;
 function parseMapId(value) {
@@ -233,7 +245,7 @@ if (typeof document !== 'undefined') {
   let showHints = read('sprungwerk.moveHints') !== false;
   let usedHints = showHints;
   const hintsToggle = get('hints-toggle');
-  const medalTimes = (limits, hints) => limits.map((seconds, index) => seconds + (hints ? 0 : index + 2));
+
   const countdownMs = 3000;
   const randomSoloSeed = () => Math.floor(Math.random() * 9999) + 1;
   const mapInput = get('solo-map-id');
@@ -554,11 +566,6 @@ if (typeof document !== 'undefined') {
     get('best').hidden = versus || (ranked && best == null);
     get('best').textContent = best == null ? 'Personal best —' :
       (ranked ? 'Ranked best ' : 'Personal best ') + format(best);
-    const awards = Object.entries(records).filter(([id, ms]) => {
-      const size = id.split(':')[0];
-      return ms <= medalTimes(sizes[size].limits, id.endsWith(':guided'))[2] * 1000;
-    }).length;
-    get('records').textContent = awards + (awards === 1 ? ' medal' : ' medals');
     updateTime();
 
     get('medals').replaceChildren(...medalLimits().map(({name, color, seconds}) => {

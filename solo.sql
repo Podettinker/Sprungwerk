@@ -21,4 +21,18 @@ returns integer language sql set search_path = '' as $$
 $$;
 revoke all on function public.sprungwerk_submit_solo(uuid, text, text, integer) from public, anon, authenticated;
 grant execute on function public.sprungwerk_submit_solo(uuid, text, text, integer) to service_role;
+create index if not exists sprungwerk_solo_account on public.sprungwerk_solo_times (account_id);
+create or replace function public.sprungwerk_solo_first_places(p_account uuid)
+returns integer language sql stable set search_path = '' as $$
+  select count(*)::integer
+  from public.sprungwerk_solo_times as own
+  where own.account_id = p_account
+    and not exists (
+      select 1 from public.sprungwerk_solo_times as other
+      where other.map_id = own.map_id
+        and (other.time_ms, other.account_id) < (own.time_ms, own.account_id)
+    );
+$$;
+revoke all on function public.sprungwerk_solo_first_places(uuid) from public, anon, authenticated;
+grant execute on function public.sprungwerk_solo_first_places(uuid) to service_role;
 commit;
