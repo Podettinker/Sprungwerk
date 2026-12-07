@@ -35,6 +35,15 @@ function installVersus(game) {
       : 'Dein Mitspieler kann den Lauf noch beenden.';
     result.classList.toggle('winner', won);
     get('result-same').hidden = get('result-next').hidden = data.quick || !(data.host && data.complete && !data.seriesOver);
+    const rematch = get('result-rematch');
+    rematch.hidden = !data.quick || !data.complete || data.departed;
+    rematch.disabled = data.rematch;
+    rematch.textContent = data.rematch ? 'Warte auf Revanche …' : data.opponentRematch ? 'Revanche annehmen' : 'Revanche';
+    const rating = data.rating;
+    get('versus-rating').textContent = !rating ? '' : rating.result
+      ? (rating.result.points > 0 ? '+' : '') + rating.result.points + ' Elo · Neu ' + rating.result.total
+      : !rating.enabled ? 'Elo ist noch nicht eingerichtet.'
+      : rating.failed ? 'Das Rating konnte nicht gespeichert werden.' : 'Elo wird gespeichert …';
     get('result-search').hidden = !data.quick || !data.complete;
     get('result-setup').hidden = data.quick || !(data.host && data.complete && data.seriesOver);
     if (announcedRound !== data.round) {
@@ -278,6 +287,7 @@ function installVersus(game) {
   get('versus-start').addEventListener('click', () => request('start'));
   get('versus-new-map').addEventListener('click', () => request('start', {newMap: true}));
   get('result-setup').addEventListener('click', () => request('setup'));
+  get('result-rematch').addEventListener('click', () => request('quick-rematch', {round: snapshot.round}));
   get('result-same').addEventListener('click', () => request('start'));
   get('result-next').addEventListener('click', () => request('start', {newMap: true}));
   get('versus-give-up').addEventListener('click', () => {
@@ -286,6 +296,32 @@ function installVersus(game) {
   window.addEventListener('pagehide', () => {
     if (ticket) navigator.sendBeacon('/api/versus', JSON.stringify({action: 'quick-cancel', ticket}));
     if (session) navigator.sendBeacon('/api/versus', JSON.stringify({action: 'leave', ...session}));
+  });
+
+  get('leaderboard-open').addEventListener('click', async () => {
+    const board = get('leaderboard-dialog');
+    const info = get('leaderboard-status');
+    const table = get('leaderboard-table');
+    const rows = get('leaderboard-players');
+    if (!board.open) board.showModal();
+    rows.replaceChildren();
+    table.hidden = true;
+    info.textContent = 'Rangliste wird geladen …';
+    try {
+      const response = await fetch('/api/leaderboard', {signal: AbortSignal.timeout(6000)});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      for (const [index, player] of data.players.entries()) {
+        const row = rows.insertRow();
+        for (const value of [index + 1, player.display_name, player.rating, player.games]) {
+          row.insertCell().textContent = value;
+        }
+      }
+      table.hidden = !data.players.length;
+      info.textContent = data.players.length ? '' : 'Es gibt noch keine gewerteten Spiele.';
+    } catch (error) {
+      info.textContent = error.message || 'Die Rangliste ist gerade nicht verfügbar.';
+    }
   });
 
   if (invited || params.has('versus')) {

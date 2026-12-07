@@ -99,9 +99,9 @@ function makeLandscapeCourse(level, sizeName) {
   return addChallenges(start, goal, platforms, size, distances(start, platforms, size));
 }
 
-function makeCourse(level, sizeName = 'medium') {
+function makeCourse(level, sizeName = 'medium', portrait = false) {
   const course = makeLandscapeCourse(level, sizeName);
-  if (sizeName !== 'extra') return course;
+  if (sizeName !== 'extra' && !portrait) return course;
   const {width, height} = course;
   const transpose = cell => (cell % width) * height + Math.floor(cell / width);
   const transposeSet = cells => new Set([...cells].map(transpose));
@@ -137,8 +137,16 @@ if (typeof document !== 'undefined') {
   const savedLevel = read('sprungwerk.level');
   const recordsKey = 'sprungwerk.mobileEditionRecords';
   const records = read(recordsKey) || {};
-  const ghostsKey = 'sprungwerk.mobileEditionGhosts';
-  const ghosts = read(ghostsKey) || {};
+  const ghostsKey = 'sprungwerk.portraitGhosts';
+  const ghosts = read(ghostsKey) || Object.fromEntries(
+    Object.entries(read('sprungwerk.mobileEditionGhosts') || {}).map(([id, run]) => {
+      const size = id.split(':')[0];
+      const {width, height} = sizes[size];
+      return [id, size === 'extra' ? run : run.map(move => ({
+        ...move, cell: (move.cell % width) * height + Math.floor(move.cell / width)
+      }))];
+    })
+  );
   const ghostToggle = get('ghost-enabled');
   ghostToggle.checked = read('sprungwerk.ghostEnabled') !== false;
   const ghostMarker = document.createElement('span');
@@ -347,7 +355,12 @@ if (typeof document !== 'undefined') {
         if (moves > 0) piece.classList.add('piece-arrival');
         tile.append(piece);
       } else {
-        tile.textContent = pawn ? '♟' : goal ? '⚑' : isStart ? '⌂' : fragile ? '1' : marked ? '•' : '';
+        if (pawn) {
+          const glyph = document.createElement('span');
+          glyph.className = 'pawn-glyph';
+          glyph.setAttribute('aria-hidden', 'true');
+          tile.append(glyph);
+        } else tile.textContent = goal ? '⚑' : isStart ? '⌂' : fragile ? '1' : marked ? '•' : '';
       }
       if (!tile.disabled) tile.addEventListener('click', event => jump(cell, event.detail === 0));
       return tile;
@@ -400,7 +413,7 @@ if (typeof document !== 'undefined') {
 
   function reset(startClock = true) {
     cancelAnimationFrame(frame);
-    course = daily ? makeCourse(daily.seed, 'large') : makeCourse(level, sizeName);
+    course = daily ? makeCourse(daily.seed, 'large', true) : makeCourse(level, sizeName, true);
     position = course.start;
     available = new Set(course.platforms);
     recording = [{cell: position, at: 0}];

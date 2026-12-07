@@ -220,3 +220,16 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #account-choices { margin-top: 12px; }
 #account-choices[hidden] { display: none; }
 #account-choices [aria-pressed="true"] { border-color: var(--lime); color: var(--lime); }
+
+.pawn-glyph { display: inline-block; position: relative; width: clamp(10px, calc(48cqw / var(--columns)), 25px); aspect-ratio: 1; color: #ffd1a0; }
+.pawn-glyph::before { content: ''; position: absolute; inset: 3% 30% 54%; border-radius: 50%; background: currentColor; }
+.pawn-glyph::after { content: ''; position: absolute; inset: 43% 8% 2%; background: currentColor; clip-path: polygon(20% 0,80% 0,80% 18%,60% 19%,71% 64%,89% 73%,89% 86%,100% 86%,100% 100%,0 100%,0 86%,11% 86%,11% 73%,29% 64%,40% 19%,20% 18%); }
+.pawn-key { width: 14px; }
+#account-security { margin-block: 14px; }
+#account-security summary { cursor: pointer; }
+#account-security form { margin-top: 12px; }
+#leaderboard-dialog { width: min(475px, calc(100vw - 32px)); padding: 18px; border: 1px solid #75946a; border-radius: 14px; background: #1b2b20; color: var(--ink); }
+#leaderboard-dialog::backdrop { background: #111911d9; }
+#leaderboard-table { width: 100%; border-collapse: collapse; margin-top: 12px; text-align: left; }
+#leaderboard-table :is(td,th) { padding: 6px; border-bottom: 1px solid #456044; overflow-wrap: anywhere; }
+.invited #leaderboard-open, .versus-live #leaderboard-open { display: none; }

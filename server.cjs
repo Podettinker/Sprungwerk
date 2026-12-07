@@ -1,5 +1,5 @@
 const http = require('node:http');
-const {randomBytes, randomInt} = require('node:crypto');
+const {randomBytes, randomInt, randomUUID} = require('node:crypto');
 const {networkInterfaces} = require('node:os');
 const {createReadStream} = require('node:fs');
 const {stat} = require('node:fs/promises');
@@ -17,7 +17,7 @@ const types = {
   'spiel.webmanifest': 'application/manifest+json'
 };
 
-function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
+function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseSecretKey} = {}) {
   const rooms = new Map();
   const searches = new Map();
 
@@ -141,10 +141,44 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
     return tick < 0 ? null : room.patrol[tick % room.patrol.length];
   }
 
+  const ratingsEnabled = Boolean(supabaseUrl && supabaseSecretKey);
+  function ratingsRequest(path, body) {
+    return fetch(new URL('/rest/v1/' + path, supabaseUrl), {
+      method: body ? 'POST' : 'GET',
+      headers: {apikey: supabaseSecretKey, 'Content-Type': 'application/json',
+        ...(supabaseSecretKey.startsWith('sb_secret_') ? {} : {Authorization: 'Bearer ' + supabaseSecretKey})},
+      body: body && JSON.stringify(body), signal: AbortSignal.timeout(6000)
+    }).then(response => {
+      if (!response.ok) throw new Error('Ratings request failed: ' + response.status);
+      return response.json();
+    });
+  }
+
   function award(room, playerId) {
     if (room.winner !== null) return;
     room.winner = playerId;
     room.scores[playerId]++;
+    if (!room.quick || !ratingsEnabled) return;
+    const winner = room.quick.accounts[playerId];
+    const loser = room.quick.accounts[1 - playerId];
+    const match = room.quick.match;
+    const settle = async attempt => {
+      try {
+        match.rating = await ratingsRequest('rpc/sprungwerk_rate_match', {
+          p_match: match.id, p_winner: winner.id, p_loser: loser.id,
+          p_winner_name: winner.name, p_loser_name: loser.name
+        });
+        if (room.quick.match === match) room.revision++;
+      } catch {
+        if (attempt < 4) {
+          setTimeout(() => settle(attempt + 1), 1000 * 2 ** attempt).unref();
+        } else {
+          match.failed = true;
+          if (room.quick.match === match) room.revision++;
+        }
+      }
+    };
+    void settle(0);
   }
 
   function view(room, player) {
@@ -155,6 +189,13 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
       round: room.round, revision: room.revision, now, start: room.start, winner: room.winner,
       scores: room.scores, target: room.target, seriesOver: seriesOver(room), enemy: room.enemy,
       piece: room.piece, enemyCell: enemyCell(room, now), setup: room.setup, stopAt: room.stopAt,
+      departed: Boolean(room.quick?.departed),
+      rematch: room.quick?.rematch.has(player.id) || false,
+      opponentRematch: room.quick?.rematch.has(1 - player.id) || false,
+      rating: room.quick ? {enabled: ratingsEnabled, failed: Boolean(room.quick.match.failed),
+        result: room.quick.match.rating && (room.winner === player.id
+          ? {points: room.quick.match.rating.points, total: room.quick.match.rating.winnerRating}
+          : {points: -room.quick.match.rating.points, total: room.quick.match.rating.loserRating})} : null,
       ended: room.ended, complete: complete(room), player: {id: player.id, cell: player.cell, moves: player.moves,
         pawns: [...player.pawns], used: [...player.used], finishedAt: player.finishedAt,
         gaveUp: player.gaveUpAt !== null, gaveUpAt: player.gaveUpAt, hits: player.hits},
@@ -238,11 +279,15 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
     const opponent = [...searches.values()].find(search => !search.room && search.account !== identity.id &&
       search.expiry >= received);
     if (!opponent && searches.size >= 600) return [503, {error: 'Die Warteschlange ist gerade voll.'}];
-    const search = {ticket: randomBytes(24).toString('hex'), account: identity.id, expiry: received + 20_000};
+    const search = {ticket: randomBytes(24).toString('hex'), account: identity.id,
+      name: typeof identity.user_metadata?.display_name === 'string' ? identity.user_metadata.display_name.trim().slice(0, 24) : '',
+      expiry: received + 20_000};
     if (opponent) {
-      const room = openRoom('medium', {hints: true, enemy: 'none', target: 1});
+      const room = openRoom('extra', {hints: true, enemy: 'random', target: 1});
       if (!room) return [503, {error: 'Gerade sind alle Räume belegt.'}];
-      room.quick = {ready: new Set(), deadline: received + 20_000};
+      room.quick = {ready: new Set(), deadline: received + 20_000, rematch: new Set(),
+        accounts: [{id: opponent.account, name: opponent.name}, {id: search.account, name: search.name}],
+        match: {id: randomUUID(), rating: null}};
       const guest = freshPlayer(randomBytes(24).toString('hex'), 1, room.course);
       room.players.push(guest);
       Object.assign(opponent, {room, player: room.players[0]});
@@ -250,6 +295,16 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
     }
     searches.set(search.ticket, search);
     return searchView(search);
+  }
+
+  function startQuickRound(room, now) {
+    const choices = pieces.filter(piece => piece !== room.piece);
+    room.piece = choices[randomInt(choices.length)];
+    room.patrol = room.patrols[room.piece];
+    room.patrolTick = -1;
+    room.start = now + 3000;
+    room.round++;
+    room.revision++;
   }
 
   async function handle(data, req) {
@@ -284,7 +339,16 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
     const now = Date.now();
     advancePatrol(room, now);
     if (action === 'leave') {
-      room.ended = true;
+      if (room.quick && room.start !== null && now >= room.start && !room.ended) {
+        if (!complete(room)) {
+          if (!done(player)) player.gaveUpAt = now;
+          room.stopAt = now;
+          award(room, 1 - player.id);
+        }
+        room.quick.departed = true;
+      } else {
+        room.ended = true;
+      }
       room.revision++;
     }
     if (room.quick && !room.ended && room.start === null && action === 'state') {
@@ -294,10 +358,28 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
       } else {
         room.quick.ready.add(player.id);
         if (room.quick.ready.size === 2) {
-          room.start = now + 3000;
-          room.round = 1;
-          room.revision++;
+          startQuickRound(room, now);
         }
+      }
+    }
+    if (room.quick && action === 'quick-rematch' && !room.ended && !room.quick.departed && complete(room) && data.round === room.round) {
+      const accounts = room.quick.accounts.map(account => account.id);
+      if ([...rooms.values()].some(other => other !== room && other.quick && !other.ended && !complete(other) &&
+        other.quick.accounts.some(account => accounts.includes(account.id)))) {
+        return [409, {error: 'Ein Spieler ist bereits in einem anderen Rennen.'}];
+      }
+      room.quick.rematch.add(player.id);
+      room.revision++;
+      if (room.quick.rematch.size === 2) {
+        Object.assign(room, freshTrack(room.size, room.enemy, boardId(room.course)));
+        room.players = room.players.map(member => freshPlayer(member.token, member.id, room.course));
+        room.quick.rematch.clear();
+        room.quick.match = {id: randomUUID(), rating: null};
+        room.winner = null;
+        room.stopAt = null;
+        room.scores = [0, 0];
+        startQuickRound(room, now);
+        return [200, view(room, room.players[player.id])];
       }
     }
     const canConfigure = !room.quick && !room.ended && player.id === 0 && (room.start === null || complete(room));
@@ -376,6 +458,15 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey} = {}) {
     if (path === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) {
       return respond(res, 200, {ok: true});
     }
+    if (path === '/api/leaderboard' && req.method === 'GET') {
+      if (!ratingsEnabled) return respond(res, 503, {error: 'Die Rangliste ist noch nicht eingerichtet.'});
+      try {
+        const players = await ratingsRequest('sprungwerk_ratings?select=display_name,rating,games&order=rating.desc,display_name.asc&limit=100');
+        return respond(res, 200, {players});
+      } catch {
+        return respond(res, 503, {error: 'Die Rangliste ist gerade nicht verfügbar.'});
+      }
+    }
     if (path === '/api/auth-config' && req.method === 'GET') {
       if (!supabaseUrl || !supabasePublishableKey?.startsWith('sb_publishable_')) {
         return respond(res, 404, {enabled: false});
@@ -446,7 +537,8 @@ if (require.main === module) {
   createServer({
     downloads: process.env.SPRUNGWERK_DOWNLOADS,
     supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL,
-    supabasePublishableKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY
+    supabasePublishableKey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+    supabaseSecretKey: process.env.SUPABASE_SECRET_KEY
   }).listen(port, '0.0.0.0', () => {
     console.log('Sprungwerk lauscht auf Port ' + port);
   });

@@ -17,6 +17,7 @@
   const password = get('account-password');
   const triggers = [get('account-toggle'), get('mode-account')];
   const callback = params.has('account');
+  const recovery = params.get('account') === 'recovery';
   const callbackError = params.has('error') || new URLSearchParams(location.hash.slice(1)).has('error');
   let client;
   let user = null;
@@ -67,9 +68,9 @@
     }
   }
 
-  function redirectUrl() {
+  function redirectUrl(action = '1') {
     const redirect = new URL('/', location.origin);
-    redirect.searchParams.set('account', '1');
+    redirect.searchParams.set('account', action);
     return redirect.href;
   }
 
@@ -128,6 +129,11 @@
   login.addEventListener('submit', event => {
     event.preventDefault();
     const email = get('account-email').value.trim();
+    if (event.submitter?.value === 'reset') {
+      submit(event.submitter, () => client.auth.resetPasswordForEmail(email, {redirectTo: redirectUrl('recovery')}),
+        'Falls ein Konto zu dieser Adresse existiert, erhältst du einen Link zum Zurücksetzen.');
+      return;
+    }
     if (event.submitter?.value !== 'email') {
       if (!password.value) {
         status.textContent = 'Gib dein Passwort ein oder fordere einen Anmeldelink an.';
@@ -153,6 +159,23 @@
     }
     submit(event.submitter, () => client.auth.updateUser({data: {display_name: displayName}}), 'Anzeigename gespeichert.');
   });
+  get('account-email-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const field = get('profile-email');
+    const email = field.value.trim();
+    if (email.toLowerCase() === user?.email?.toLowerCase()) {
+      status.textContent = 'Das ist bereits deine aktuelle E-Mail-Adresse.';
+      return;
+    }
+    submit(event.submitter, () => client.auth.updateUser({email}, {emailRedirectTo: redirectUrl()}),
+      'Bestätige die Änderung über die Links in deinen E-Mails.').then(result => {if (result) field.value = '';});
+  });
+  get('account-password-form').addEventListener('submit', event => {
+    event.preventDefault();
+    const field = get('profile-password');
+    submit(event.submitter, () => client.auth.updateUser({password: field.value}), 'Passwort geändert.')
+      .then(result => {if (result) field.value = '';});
+  });
   get('account-play').addEventListener('click', () => dialog.close());
   get('account-logout').addEventListener('click', event => {
     submit(event.currentTarget, () => client.auth.signOut({scope: 'local'}), 'Du bist abgemeldet.');
@@ -164,7 +187,11 @@
     const {data, error} = await client.auth.getSession();
     status.textContent = error || callbackError || !data.session
       ? 'Der Anmeldelink konnte nicht verwendet werden. Fordere in diesem Browser einen neuen an.'
-      : 'Du bist angemeldet.';
+      : recovery ? 'Lege jetzt ein neues Passwort fest.' : 'Du bist angemeldet.';
+    if (!error && !callbackError && data.session && recovery) {
+      get('account-security').open = true;
+      get('profile-password').focus();
+    }
     const clean = new URL(location.href);
     for (const key of ['account', 'code', 'error', 'error_code', 'error_description']) clean.searchParams.delete(key);
     clean.hash = '';

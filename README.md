@@ -6,4 +6,11 @@
 4. Richte für Anmeldelinks an externe Spieler einen eigenen SMTP-Dienst in Supabase ein. Supabase beschränkt den Standard-Mailversand auf Adressen des Projektteams. https://supabase.com/docs/guides/auth/auth-smtp
 5. Öffne die Render-Adresse in zwei Browsern. Erstelle in einem Browser einen Versus-Raum und teste im anderen den Beitrittslink. Prüfe danach die E-Mail-Anmeldung mit zwei erlaubten Adressen.
 
-Der kostenlose Render-Dienst kann bei Inaktivität einschlafen. Laufende Versus-Räume liegen im Arbeitsspeicher und gehen beim Neustart des Servers verloren. Anzeigenamen speichert Supabase im Konto. Quick Pairing verwendet einen gemeinsamen mittleren Parkour mit Zughinweisen. Ratings und öffentliche Ranglisten sind für einen späteren Schritt vorgesehen.
+Der kostenlose Render-Dienst kann bei Inaktivität einschlafen. Laufende Versus-Räume liegen im Arbeitsspeicher und gehen beim Neustart des Servers verloren. Anzeigenamen speichert Supabase im Konto. Quick Pairing verwendet einen extragroßen Parkour mit Zughinweisen und zufälliger roter Figur.
+
+## Elo und Kontoverwaltung
+
+- Öffne in Supabase **SQL Editor**, füge `ratings.sql` ein und führe es aus.
+- Lege in Render unter **Environment** die Variable `SUPABASE_SECRET_KEY` mit einem Supabase Secret Key an. Der Schlüssel gehört ausschließlich auf den Server. Ohne ihn sind Quick-Pairing-Rennen ungewertet.
+- Ergänze in den erlaubten Redirect-URLs neben `/?account=1` auch `/?account=recovery` auf der öffentlichen Spieladresse. Passwort-Reset und E-Mail-Änderung brauchen funktionierenden Mailversand.
+- Elo startet bei 1000 und gilt für Quick Pairing. Die Rangliste zeigt die ersten 100 Plätze.
