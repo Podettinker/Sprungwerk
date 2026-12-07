@@ -15,6 +15,8 @@ function installVersus(game) {
   const modeControls = get('versus-modes');
   const rankedMode = get('versus-ranked-mode');
   const privateMode = get('versus-private-mode');
+  const casualMode = get('versus-casual-mode');
+  let currentMode = null;
   let snapshot = null;
   let busy = false;
   let polling = false;
@@ -211,7 +213,7 @@ function installVersus(game) {
       if (attempt === generation) {
         if (ticket) {
           stop();
-          open('ranked');
+          open(currentMode);
         }
         if (session) message.dataset.offline = 'true';
         message.textContent = session
@@ -244,15 +246,17 @@ function installVersus(game) {
     panel.hidden = false;
     toggle.textContent = invited ? 'Raum verlassen' : 'Versus verlassen';
     toggle.hidden = invited;
+    currentMode = mode;
     get('versus-title').textContent = invited ? 'Rennen beitreten' : 'VERSUS · LIVE-RENNEN';
     modeControls.hidden = invited;
     rankedMode.setAttribute('aria-pressed', String(mode === 'ranked'));
+    casualMode.setAttribute('aria-pressed', String(mode === 'casual'));
     privateMode.setAttribute('aria-pressed', String(mode === 'private'));
     get('versus-host-settings').hidden = invited;
     get('versus-setup').hidden = mode !== 'private';
-    quickControls.hidden = invited || mode !== 'ranked';
-    quickButton.hidden = !window.sprungwerkAccount;
-    get('quick-unavailable').hidden = Boolean(window.sprungwerkAccount);
+    quickControls.hidden = invited || (mode !== 'ranked' && mode !== 'casual');
+    quickButton.hidden = mode === 'ranked' && !window.sprungwerkAccount;
+    get('quick-unavailable').hidden = mode !== 'ranked' || Boolean(window.sprungwerkAccount);
     quickButton.textContent = 'Gegner suchen';
     get('versus-create').hidden = false;
     get('versus-join').hidden = false;
@@ -265,6 +269,7 @@ function installVersus(game) {
     get('versus-invite').replaceChildren();
     message.textContent = invited ? 'Einladung zu Raum ' + inviteCode + '.'
       : mode === 'private' ? 'Eröffne einen Raum oder tritt mit einem Raumcode bei.'
+      : mode === 'casual' ? 'Spiel gegen einen zufälligen Gegner. Ein Konto ist dafür nicht nötig.'
       : mode === 'ranked' ? 'Ein Rennen auf einer extragroßen Karte mit zufälliger roter Figur.' : '';
     game.enter();
   }
@@ -297,7 +302,11 @@ function installVersus(game) {
   async function findOpponent() {
     if (ticket) {
       stop();
-      open('ranked');
+      open(currentMode);
+      return;
+    }
+    if (currentMode === 'casual') {
+      await request('quick-guest', {});
       return;
     }
     const attempt = generation;
@@ -319,14 +328,19 @@ function installVersus(game) {
     stop();
     open('ranked');
   });
+  casualMode.addEventListener('click', () => {
+    stop();
+    open('casual');
+  });
   privateMode.addEventListener('click', () => {
     stop();
     open('private');
   });
   quickButton.addEventListener('click', findOpponent);
   get('result-search').addEventListener('click', () => {
+    const mode = snapshot?.casual ? 'casual' : 'ranked';
     stop();
-    open('ranked');
+    open(mode);
     findOpponent();
   });
   get('versus-create').addEventListener('click', () => request('create', settings()));

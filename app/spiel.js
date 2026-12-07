@@ -109,6 +109,60 @@ function makeCourse(level, sizeName = 'medium', portrait = false) {
     platforms: transposeSet(course.platforms), pawns: transposeSet(course.pawns), fragile: transposeSet(course.fragile)};
 }
 
+function enemyPatrol(course, enemy) {
+  if (enemy === 'none') return [];
+  const stable = new Set([...course.platforms].filter(cell => !course.fragile.has(cell)));
+  const fromStart = distances(course.start, stable, course);
+  const candidates = [...fromStart.keys()]
+    .filter(cell => cell !== course.start && cell !== course.goal && !course.pawns.has(cell))
+    .sort((a, b) => fromStart.get(b) - fromStart.get(a));
+  const at = cell => [cell % course.width, Math.floor(cell / course.width)];
+  const lanes = new Map();
+  for (const cell of candidates) {
+    const [x, y] = at(cell);
+    const keys = enemy === 'rook' ? ['x'+x, 'y'+y] : ['d'+(x-y), 'a'+(x+y)];
+    for (const key of keys) {
+      if (!lanes.has(key)) lanes.set(key, []);
+      lanes.get(key).push(cell);
+    }
+  }
+  let path;
+  if (enemy === 'king' || enemy === 'queen') {
+    const connected = (a, b) => {
+      if (a === b) return false;
+      const [x, y] = at(a);
+      const [ox, oy] = at(b);
+      const dx = Math.abs(x - ox);
+      const dy = Math.abs(y - oy);
+      return enemy === 'king' ? Math.max(dx, dy) === 1 : dx === 0 || dy === 0 || dx === dy;
+    };
+    for (const cell of candidates) {
+      const adjacent = candidates.filter(other => connected(cell, other));
+      if (enemy === 'king' && adjacent.length) {
+        path = adjacent.length > 1 ? [adjacent[0], cell, adjacent[1]] : [cell, adjacent[0]];
+        break;
+      }
+      if (enemy === 'queen') {
+        const [x, y] = at(cell);
+        const straight = adjacent.find(other => other % course.width === x || Math.floor(other / course.width) === y);
+        const diagonal = adjacent.find(other => other % course.width !== x && Math.floor(other / course.width) !== y);
+        if (straight === undefined || diagonal === undefined) continue;
+        const route = [straight, cell, diagonal];
+        while (route.length < 10) {
+          const next = candidates.find(other => !route.includes(other) && connected(route.at(-1), other));
+          if (next === undefined) break;
+          route.push(next);
+        }
+        if (!path || route.length > path.length) path = route;
+        if (path.length === 10) break;
+      }
+    }
+  } else {
+    path = [...lanes.values()].sort((a, b) => b.length - a.length)[0]?.sort((a, b) => a - b);
+  }
+  return path?.length >= 2 ? [...path, ...path.slice(1, -1).reverse()] : [];
+}
+
 const berlinDate = new Intl.DateTimeFormat('de-DE', {
   timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit'
 });
@@ -120,7 +174,7 @@ function dailyChallenge(date = new Date()) {
     seed: Number(year + month + day)};
 }
 
-if (typeof module !== 'undefined') module.exports = {makeCourse, neighbors, distances, dailyChallenge, sizes};
+if (typeof module !== 'undefined') module.exports = {makeCourse, neighbors, distances, dailyChallenge, enemyPatrol, sizes};
 
 if (typeof document !== 'undefined') {
   const get = id => document.getElementById(id);
@@ -162,6 +216,12 @@ if (typeof document !== 'undefined') {
   const currentLevel = () => Number.isSafeInteger(levels[sizeName]) && levels[sizeName] > 0 ? levels[sizeName] : 1;
   let level = currentLevel();
   let daily = null;
+  let dailyRun = null;
+  let runGeneration = 0;
+  let countdown = false;
+  let soloEnemy = null;
+  let soloPatrol = [];
+  let soloPatrolTick = -1;
   let versus = false;
   let race = null;
   const enemyMarker = document.createElement('span');
@@ -176,7 +236,7 @@ if (typeof document !== 'undefined') {
   let versusMove;
   const recordId = () => {
     const track = daily ? 'large:daily:' + daily.id : sizeName + ':' + level;
-    return track + (showHints ? ':guided' : ':plain');
+    return track + (soloEnemy ? ':' + soloEnemy : '') + (soloHintsEnabled() ? ':guided' : ':plain');
   };
   let course, position, moves, started, elapsed, finished, medal, frame, remainingPawns, available;
 
@@ -187,8 +247,10 @@ if (typeof document !== 'undefined') {
       pad(Math.floor(centiseconds / 100) % 60) + '.' + pad(centiseconds % 100);
   }
 
+  const soloHintsEnabled = () => dailyRun ? true : showHints;
+
   function medalLimits() {
-    const [gold, silver, bronze] = medalTimes(course.limits, showHints);
+    const [gold, silver, bronze] = medalTimes(course.limits, soloHintsEnabled());
     return [
       {name: 'Gold', color: '#ffd180', seconds: gold},
       {name: 'Silber', color: '#d2ded9', seconds: silver},
@@ -227,11 +289,73 @@ if (typeof document !== 'undefined') {
     updateGhost();
   });
 
+  function placeEnemy(cell, piece) {
+    enemyMarker.hidden = cell === null;
+    if (cell === null) return;
+    enemyMarker.textContent = enemySymbols[piece];
+    enemyMarker.style.left = ((cell % course.width + 0.5) / course.width * 100) + '%';
+    enemyMarker.style.top = ((Math.floor(cell / course.width) + 0.5) / course.height * 100) + '%';
+  }
+
+  function soloEnemyCell(now) {
+    if (!soloPatrol.length || now < started) return null;
+    const interval = soloEnemy === 'queen' ? 750 : 1100;
+    return soloPatrol[Math.floor((now - started) / interval) % soloPatrol.length];
+  }
+
+  function advanceSoloEnemy(now) {
+    if (!soloPatrol.length || now < started || finished) return false;
+    const interval = soloEnemy === 'queen' ? 750 : 1100;
+    const step = Math.floor((now - started) / interval);
+    let collision = false;
+    for (let index = Math.max(soloPatrolTick + 1, step - soloPatrol.length + 1); index <= step; index++) {
+      if (soloPatrol[index % soloPatrol.length] === position) {
+        collision = true;
+        position = course.start;
+        recording.push({cell: position, at: now - started});
+        get('status').textContent = 'Rote Figur hat dich erwischt. Zurück am Start!';
+      }
+    }
+    soloPatrolTick = step;
+    if (collision) render(false);
+    placeEnemy(soloEnemyCell(now), soloEnemy);
+    return collision;
+  }
+
+  async function dailyRequest(action, data = {}, token) {
+    const response = await fetch('/api/versus', {
+      method: 'POST', headers: {'Content-Type': 'application/json', ...(token ? {Authorization: 'Bearer ' + token} : {})},
+      body: JSON.stringify({action, ...data}), signal: AbortSignal.timeout(8000)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error);
+    return result;
+  }
+
+  async function saveDaily(run, route, generation) {
+    try {
+      const result = await dailyRequest('daily-finish', {ticket: run.ticket, moves: route});
+      if (generation === runGeneration) get('status').textContent += ' · Gewertet ' + format(result.timeMs) +
+        ' · Tagesbestzeit ' + format(result.best);
+    } catch (error) {
+      if (generation === runGeneration) get('status').textContent += ' · ' + error.message;
+    }
+  }
+
   function tick(now) {
     if (versus) {
       if (race) tickRace(now);
     } else {
       elapsed = Math.max(0, now - started);
+      if (countdown) {
+        if (now < started) get('solo-countdown').textContent = 'Start in ' + Math.ceil((started - now) / 1000) + ' …';
+        else {
+          countdown = false;
+          get('solo-countdown').hidden = true;
+          render(false);
+        }
+      }
+      advanceSoloEnemy(now);
       updateTime();
     }
     updateGhost();
@@ -279,17 +403,19 @@ if (typeof document !== 'undefined') {
   }
 
   function render(focusCell) {
-    const hints = versus ? race.hints : showHints;
+    const hints = versus ? race.hints : soloHintsEnabled();
     get('course').textContent = versus ? 'Live-Rennen' : daily ? 'Tagesrennen' : names[(level - 1) % names.length];
     get('level').textContent = versus ? 'Raum ' + race.code : daily ? daily.label : 'Parkour ' + numberOf(level);
     get('daily-toggle').textContent = daily ? 'Zurück zum Parkour' : 'Tagesrennen';
     get('size').disabled = versus || Boolean(daily);
     get('new').hidden = versus || Boolean(daily);
-    hintsToggle.setAttribute('aria-pressed', String(showHints));
-    get('hints-state').textContent = showHints ? 'An' : 'Aus';
+    hintsToggle.disabled = Boolean(dailyRun) && !versus;
+    hintsToggle.setAttribute('aria-pressed', String(hints));
+    get('hints-state').textContent = hints ? 'An' : 'Aus';
     get('hint-key').hidden = !hints;
     get('opponent-key').hidden = !versus;
     get('restart').hidden = versus;
+    get('daily-actions').hidden = versus || !daily;
     get('medal-panel').hidden = versus;
     get('ghost-panel').hidden = versus;
     get('moves').textContent = moves + (moves === 1 ? ' Zug' : ' Züge');
@@ -319,7 +445,7 @@ if (typeof document !== 'undefined') {
       ? 'Referenzzeit ' + format(ghostRun.at(-1).at)
       : 'Schließe einen Lauf ab, um deinen Geist freizuschalten.';
 
-    const lockedBoard = finished || (versus && !raceReady);
+    const lockedBoard = finished || (versus ? !raceReady : countdown);
     const legal = lockedBoard ? [] : neighbors(position, course);
     const board = get('board');
     const {width, height} = course;
@@ -370,18 +496,21 @@ if (typeof document !== 'undefined') {
   }
 
   function jump(cell, fromKeyboard) {
+    if (!versus && (countdown || advanceSoloEnemy(performance.now()))) return;
     if (finished || !available.has(cell) || !neighbors(position, course).includes(cell)) return;
     if (versus) {
       if (raceReady) versusMove(cell, fromKeyboard);
       return;
     }
     if (course.fragile.has(position)) available.delete(position);
-    position = cell;
-    elapsed = performance.now() - started;
+    const now = performance.now();
+    const hit = cell === soloEnemyCell(now);
+    position = hit ? course.start : cell;
+    elapsed = now - started;
     recording.push({cell: position, at: elapsed});
     moves++;
     remainingPawns.delete(position);
-    get('status').textContent = '';
+    get('status').textContent = hit ? 'Rote Figur hat dich erwischt. Zurück am Start!' : '';
     if (position === course.goal && remainingPawns.size > 0) {
       get('status').textContent = 'Fange zuerst alle Bauern.';
     }
@@ -407,13 +536,35 @@ if (typeof document !== 'undefined') {
       }
       get('status').textContent = 'Ziel erreicht in ' + format(elapsed) +
         (medal ? ' · ' + medal : ' · Zeitlimit für Bronze überschritten') + comparison;
+      if (dailyRun) void saveDaily(dailyRun, recording.slice(1).map(move => move.cell), runGeneration);
     }
     render(fromKeyboard);
   }
 
-  function reset(startClock = true) {
+  function reset(startClock = true, delay = 0, officialRun = null) {
     cancelAnimationFrame(frame);
+    runGeneration++;
+    dailyRun = officialRun;
+    countdown = delay > 0;
+    get('solo-countdown').hidden = !countdown;
+    get('solo-countdown').textContent = countdown ? 'Start in 3 …' : '';
     course = daily ? makeCourse(daily.seed, 'large', true) : makeCourse(level, sizeName, true);
+    soloEnemy = null;
+    soloPatrol = [];
+    soloPatrolTick = -1;
+    if (!daily && level % 3 === 0) {
+      const figures = Object.keys(enemySymbols);
+      const first = (level / 3 - 1) % figures.length;
+      for (let i = 0; i < figures.length; i++) {
+        const piece = figures[(first + i) % figures.length];
+        const patrol = enemyPatrol(course, piece);
+        if (!patrol.length) continue;
+        soloEnemy = piece;
+        soloPatrol = patrol;
+        break;
+      }
+    }
+    placeEnemy(null);
     position = course.start;
     available = new Set(course.platforms);
     recording = [{cell: position, at: 0}];
@@ -426,7 +577,7 @@ if (typeof document !== 'undefined') {
     medal = null;
     get('status').textContent = '';
     render(false);
-    started = performance.now();
+    started = performance.now() + delay;
     if (startClock) frame = requestAnimationFrame(tick);
   }
 
@@ -448,7 +599,51 @@ if (typeof document !== 'undefined') {
     sizePicker.value = daily ? 'large' : sizeName;
     reset();
   });
-  get('restart').addEventListener('click', reset);
+  get('restart').addEventListener('click', () => reset(true, 3000));
+  get('daily-ranked').addEventListener('click', async event => {
+    const button = event.currentTarget;
+    const generation = runGeneration;
+    button.disabled = true;
+    try {
+      const token = await window.sprungwerkAccount?.accessToken();
+      if (!token) {
+        get('status').textContent = 'Melde dich für einen Ranglisteneintrag an.';
+        window.sprungwerkAccount?.open();
+        return;
+      }
+      const data = await dailyRequest('daily-start', {}, token);
+      if (generation !== runGeneration || !daily || versus) return;
+      daily = data.day;
+      reset(true, 0, data);
+    } catch (error) {
+      if (generation === runGeneration) get('status').textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+  get('daily-board-open').addEventListener('click', async () => {
+    const dialog = get('daily-board-dialog');
+    const status = get('daily-board-status');
+    const list = get('daily-board-players');
+    list.replaceChildren();
+    status.textContent = 'Tagesrangliste wird geladen …';
+    if (!dialog.open) dialog.showModal();
+    try {
+      const response = await fetch('/api/daily-leaderboard', {signal: AbortSignal.timeout(6000)});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error);
+      status.textContent = data.players.length ? data.day.label : 'Noch keine gewerteten Zeiten für ' + data.day.label + '.';
+      for (const player of data.players) {
+        const row = document.createElement('li');
+        const time = document.createElement('time');
+        time.textContent = format(player.time_ms);
+        row.append(player.display_name, time);
+        list.append(row);
+      }
+    } catch (error) {
+      status.textContent = error.message;
+    }
+  });
   get('new').addEventListener('click', () => {
     level = level === Number.MAX_SAFE_INTEGER ? 1 : level + 1;
     levels[sizeName] = level;
@@ -465,6 +660,9 @@ if (typeof document !== 'undefined') {
   versusMove = installVersus({
     enter() {
       versus = true;
+      runGeneration++;
+      dailyRun = null;
+      get('solo-countdown').hidden = true;
       race = null;
       raceReady = false;
       enemyMarker.hidden = true;
@@ -523,12 +721,7 @@ if (typeof document !== 'undefined') {
       const scoreText = 'Du ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] +
         ' Gegner · First to ' + data.target;
       if (score.textContent !== scoreText) score.textContent = scoreText;
-      enemyMarker.hidden = data.enemyCell === null || data.setup || data.ended;
-      if (!enemyMarker.hidden) {
-        enemyMarker.textContent = enemySymbols[data.piece];
-        enemyMarker.style.left = ((data.enemyCell % course.width + 0.5) / course.width * 100) + '%';
-        enemyMarker.style.top = ((Math.floor(data.enemyCell / course.width) + 0.5) / course.height * 100) + '%';
-      }
+      placeEnemy(data.setup || data.ended ? null : data.enemyCell, data.piece);
       if (won && !matchMedia('(prefers-reduced-motion: reduce)').matches) score.animate([{transform:'scale(1)'}, {transform:'scale(1.09)'}, {transform:'scale(1)'}],
         {duration:420});
       if (hit && !matchMedia('(prefers-reduced-motion: reduce)').matches) {

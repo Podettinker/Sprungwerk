@@ -4,7 +4,7 @@ const {networkInterfaces} = require('node:os');
 const {createReadStream} = require('node:fs');
 const {stat} = require('node:fs/promises');
 const {join} = require('node:path');
-const {makeCourse, neighbors, distances, sizes} = require('./app/spiel.js');
+const {makeCourse, neighbors, dailyChallenge, enemyPatrol, sizes} = require('./app/spiel.js');
 
 const types = {
   'web-paket.html': 'text/html; charset=utf-8',
@@ -20,6 +20,7 @@ const types = {
 function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseSecretKey} = {}) {
   const rooms = new Map();
   const searches = new Map();
+  const dailyRuns = new Map();
 
   function respond(res, status, data) {
     res.writeHead(status, {'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store'});
@@ -42,60 +43,6 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     enemy: enemies.includes(data.enemy) ? data.enemy : data.rook === true ? 'rook' : 'none'
   });
   const seriesOver = room => room.scores.some(score => score >= room.target);
-
-  function enemyPatrol(course, enemy) {
-    if (enemy === 'none') return [];
-    const stable = new Set([...course.platforms].filter(cell => !course.fragile.has(cell)));
-    const fromStart = distances(course.start, stable, course);
-    const candidates = [...fromStart.keys()]
-      .filter(cell => cell !== course.start && cell !== course.goal && !course.pawns.has(cell))
-      .sort((a, b) => fromStart.get(b) - fromStart.get(a));
-    const at = cell => [cell % course.width, Math.floor(cell / course.width)];
-    const lanes = new Map();
-    for (const cell of candidates) {
-      const [x, y] = at(cell);
-      const keys = enemy === 'rook' ? ['x'+x, 'y'+y] : ['d'+(x-y), 'a'+(x+y)];
-      for (const key of keys) {
-        if (!lanes.has(key)) lanes.set(key, []);
-        lanes.get(key).push(cell);
-      }
-    }
-    let path;
-    if (enemy === 'king' || enemy === 'queen') {
-      const connected = (a, b) => {
-        if (a === b) return false;
-        const [x, y] = at(a);
-        const [ox, oy] = at(b);
-        const dx = Math.abs(x - ox);
-        const dy = Math.abs(y - oy);
-        return enemy === 'king' ? Math.max(dx, dy) === 1 : dx === 0 || dy === 0 || dx === dy;
-      };
-      for (const cell of candidates) {
-        const adjacent = candidates.filter(other => connected(cell, other));
-        if (enemy === 'king' && adjacent.length) {
-          path = adjacent.length > 1 ? [adjacent[0], cell, adjacent[1]] : [cell, adjacent[0]];
-          break;
-        }
-        if (enemy === 'queen') {
-          const [x, y] = at(cell);
-          const straight = adjacent.find(other => other % course.width === x || Math.floor(other / course.width) === y);
-          const diagonal = adjacent.find(other => other % course.width !== x && Math.floor(other / course.width) !== y);
-          if (straight === undefined || diagonal === undefined) continue;
-          const route = [straight, cell, diagonal];
-          while (route.length < 10) {
-            const next = candidates.find(other => !route.includes(other) && connected(route.at(-1), other));
-            if (next === undefined) break;
-            route.push(next);
-          }
-          if (!path || route.length > path.length) path = route;
-          if (path.length === 10) break;
-        }
-      }
-    } else {
-      path = [...lanes.values()].sort((a, b) => b.length - a.length)[0]?.sort((a, b) => a - b);
-    }
-    return path?.length >= 2 ? [...path, ...path.slice(1, -1).reverse()] : [];
-  }
 
   function freshTrack(size, enemy, previous) {
     const required = enemy === 'random' ? pieces : enemy === 'none' ? [] : [enemy];
@@ -158,7 +105,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     if (room.winner !== null) return;
     room.winner = playerId;
     room.scores[playerId]++;
-    if (!room.quick || !ratingsEnabled) return;
+    if (!room.quick?.rated || !ratingsEnabled) return;
     const winner = room.quick.accounts[playerId];
     const loser = room.quick.accounts[1 - playerId];
     const match = room.quick.match;
@@ -185,14 +132,14 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const opponent = room.players.find(candidate => candidate !== player);
     const now = Date.now();
     return {
-      code: room.code, quick: Boolean(room.quick), host: player.id === 0, size: room.size, hints: room.hints, seed: room.seed,
+      code: room.code, quick: Boolean(room.quick), casual: Boolean(room.quick && !room.quick.rated), host: player.id === 0, size: room.size, hints: room.hints, seed: room.seed,
       round: room.round, revision: room.revision, now, start: room.start, winner: room.winner,
       scores: room.scores, target: room.target, seriesOver: seriesOver(room), enemy: room.enemy,
       piece: room.piece, enemyCell: enemyCell(room, now), setup: room.setup, stopAt: room.stopAt,
       departed: Boolean(room.quick?.departed),
       rematch: room.quick?.rematch.has(player.id) || false,
       opponentRematch: room.quick?.rematch.has(1 - player.id) || false,
-      rating: room.quick ? {enabled: ratingsEnabled, failed: Boolean(room.quick.match.failed),
+      rating: room.quick?.rated ? {enabled: ratingsEnabled, failed: Boolean(room.quick.match.failed),
         result: room.quick.match.rating && (room.winner === player.id
           ? {points: room.quick.match.rating.points, total: room.quick.match.rating.winnerRating}
           : {points: -room.quick.match.rating.points, total: room.quick.match.rating.loserRating})} : null,
@@ -225,6 +172,30 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     return [200, {...view(search.room, search.player), token: search.player.token}];
   }
 
+  async function verifiedIdentity(req) {
+    const bearer = req.headers.authorization;
+    if (!bearer?.startsWith('Bearer ') || !supabaseUrl || !supabasePublishableKey?.startsWith('sb_publishable_')) {
+      return {status: 401, error: 'Melde dich für die Gegnersuche an.'};
+    }
+    let identity;
+    try {
+      const verified = await fetch(new URL('/auth/v1/user', supabaseUrl), {
+        headers: {apikey: supabasePublishableKey, authorization: bearer},
+        signal: AbortSignal.timeout(4500)
+      });
+      if (verified.status === 401 || verified.status === 403) {
+        return {status: 401, error: 'Deine Anmeldung ist abgelaufen.'};
+      }
+      if (!verified.ok) throw new Error('Auth unavailable');
+      identity = await verified.json();
+    } catch {
+      return {status: 503, error: 'Das Konto konnte gerade nicht geprüft werden.'};
+    }
+    if (typeof identity.id !== 'string' || !identity.id) return {status: 401, error: 'Ungültiges Konto.'};
+
+    return identity;
+  }
+
   async function handleSearch(data, req) {
     const now = Date.now();
     for (const [ticket, search] of searches) {
@@ -234,7 +205,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       }
     }
 
-    if (data.action !== 'quick-search') {
+    if (data.action !== 'quick-search' && data.action !== 'quick-guest') {
       const search = searches.get(data.ticket);
       if (!search) return [404, {error: 'Die Suche ist abgelaufen. Starte sie bitte erneut.'}];
       if (data.action === 'quick-cancel') {
@@ -249,25 +220,9 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       return searchView(search);
     }
 
-    const bearer = req.headers.authorization;
-    if (!bearer?.startsWith('Bearer ') || !supabaseUrl || !supabasePublishableKey?.startsWith('sb_publishable_')) {
-      return [401, {error: 'Melde dich für die Gegnersuche an.'}];
-    }
-    let identity;
-    try {
-      const verified = await fetch(new URL('/auth/v1/user', supabaseUrl), {
-        headers: {apikey: supabasePublishableKey, authorization: bearer},
-        signal: AbortSignal.timeout(4500)
-      });
-      if (verified.status === 401 || verified.status === 403) {
-        return [401, {error: 'Deine Anmeldung ist abgelaufen.'}];
-      }
-      if (!verified.ok) throw new Error('Auth unavailable');
-      identity = await verified.json();
-    } catch {
-      return [503, {error: 'Das Konto konnte gerade nicht geprüft werden.'}];
-    }
-    if (typeof identity.id !== 'string' || !identity.id) return [401, {error: 'Ungültiges Konto.'}];
+    const casual = data.action === 'quick-guest';
+    const identity = casual ? {id: randomUUID()} : await verifiedIdentity(req);
+    if (identity.error) return [identity.status, {error: identity.error}];
 
     const received = Date.now();
     const existing = [...searches.values()].find(search => search.account === identity.id &&
@@ -276,16 +231,16 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       existing.expiry = received + 20_000;
       return searchView(existing);
     }
-    const opponent = [...searches.values()].find(search => !search.room && search.account !== identity.id &&
+    const opponent = [...searches.values()].find(search => !search.room && search.casual === casual && search.account !== identity.id &&
       search.expiry >= received);
     if (!opponent && searches.size >= 600) return [503, {error: 'Die Warteschlange ist gerade voll.'}];
-    const search = {ticket: randomBytes(24).toString('hex'), account: identity.id,
+    const search = {ticket: randomBytes(24).toString('hex'), casual, account: identity.id,
       name: typeof identity.user_metadata?.display_name === 'string' ? identity.user_metadata.display_name.trim().slice(0, 24) : '',
       expiry: received + 20_000};
     if (opponent) {
       const room = openRoom('extra', {hints: true, enemy: 'random', target: 1});
       if (!room) return [503, {error: 'Gerade sind alle Räume belegt.'}];
-      room.quick = {ready: new Set(), deadline: received + 20_000, rematch: new Set(),
+      room.quick = {rated: !casual, ready: new Set(), deadline: received + 20_000, rematch: new Set(),
         accounts: [{id: opponent.account, name: opponent.name}, {id: search.account, name: search.name}],
         match: {id: randomUUID(), rating: null}};
       const guest = freshPlayer(randomBytes(24).toString('hex'), 1, room.course);
@@ -307,9 +262,62 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     room.revision++;
   }
 
+  async function handleDaily(data, req) {
+    if (!ratingsEnabled) return [503, {error: 'Die Tagesrangliste ist noch nicht eingerichtet.'}];
+    if (data.action === 'daily-start') {
+      const identity = await verifiedIdentity(req);
+      if (identity.error) return [identity.status, {error: identity.error}];
+      const now = Date.now();
+      for (const [ticket, run] of dailyRuns) {
+        if (run.expires < now || run.account === identity.id) dailyRuns.delete(ticket);
+      }
+      if (dailyRuns.size >= 1000) return [503, {error: 'Gerade laufen zu viele Tagesrennen.'}];
+      const day = dailyChallenge(new Date(now));
+      const ticket = randomBytes(24).toString('hex');
+      dailyRuns.set(ticket, {account: identity.id, name: identity.user_metadata?.display_name || '',
+        day, start: now, expires: now + 30 * 60_000});
+      return [200, {ticket, day}];
+    }
+
+    const run = dailyRuns.get(data.ticket);
+    if (!run || run.expires < Date.now()) return [404, {error: 'Dieser Lauf ist abgelaufen.'}];
+    if (run.timeMs === undefined) {
+      if (!Array.isArray(data.moves) || !data.moves.length || data.moves.length > 512) {
+        return [400, {error: 'Der Lauf enthält ungültige Züge.'}];
+      }
+      const course = makeCourse(run.day.seed, 'large', true);
+      const available = new Set(course.platforms);
+      const pawns = new Set(course.pawns);
+      let cell = course.start;
+      for (const [index, next] of data.moves.entries()) {
+        if (!available.has(next) || !neighbors(cell, course).includes(next)) {
+          return [400, {error: 'Der Lauf enthält einen ungültigen Sprung.'}];
+        }
+        if (course.fragile.has(cell)) available.delete(cell);
+        cell = next;
+        pawns.delete(cell);
+        if (cell === course.goal && pawns.size === 0 && index < data.moves.length - 1) {
+          return [400, {error: 'Das Ziel wurde bereits erreicht.'}];
+        }
+      }
+      if (cell !== course.goal || pawns.size) return [400, {error: 'Der Lauf ist nicht abgeschlossen.'}];
+      run.timeMs = Math.max(1, Date.now() - run.start);
+    }
+    try {
+      const best = await ratingsRequest('rpc/sprungwerk_submit_daily', {
+        p_account: run.account, p_name: typeof run.name === 'string' ? run.name : '',
+        p_day: run.day.id, p_time_ms: run.timeMs
+      });
+      return [200, {timeMs: run.timeMs, best}];
+    } catch {
+      return [503, {error: 'Die Tageszeit konnte gerade nicht gespeichert werden.'}];
+    }
+  }
+
   async function handle(data, req) {
     const {action, code, token} = data;
-    if (['quick-search', 'quick-state', 'quick-cancel'].includes(action)) return handleSearch(data, req);
+    if (action === 'daily-start' || action === 'daily-finish') return handleDaily(data, req);
+    if (['quick-search', 'quick-guest', 'quick-state', 'quick-cancel'].includes(action)) return handleSearch(data, req);
     if (action === 'create') {
       if (!Object.hasOwn(sizes, data.size)) return [400, {error: 'Ungültige Parkourgröße.'}];
       const room = openRoom(data.size, settings(data));
@@ -457,6 +465,17 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const path = new URL(req.url, 'http://localhost').pathname;
     if (path === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) {
       return respond(res, 200, {ok: true});
+    }
+    if (path === '/api/daily-leaderboard' && req.method === 'GET') {
+      if (!ratingsEnabled) return respond(res, 503, {error: 'Die Tagesrangliste ist noch nicht eingerichtet.'});
+      const day = dailyChallenge();
+      try {
+        const players = await ratingsRequest('sprungwerk_daily_times?select=display_name,time_ms&day=eq.' +
+          day.id + '&order=time_ms.asc,display_name.asc&limit=100');
+        return respond(res, 200, {day, players});
+      } catch {
+        return respond(res, 503, {error: 'Die Tagesrangliste ist gerade nicht verfügbar.'});
+      }
     }
     if (path === '/api/leaderboard' && req.method === 'GET') {
       if (!ratingsEnabled) return respond(res, 503, {error: 'Die Rangliste ist noch nicht eingerichtet.'});

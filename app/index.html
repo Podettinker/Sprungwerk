@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=2.9">
-<script src="qrcode.js?v=2.9" defer></script>
-<script src="versus.js?v=2.9" defer></script>
-<script src="spiel.js?v=2.9" defer></script>
-<script src="supabase.js?v=2.9" defer></script>
-<script src="account.js?v=2.9" defer></script>
+<link rel="stylesheet" href="style.css?v=3.0">
+<script src="qrcode.js?v=3.0" defer></script>
+<script src="versus.js?v=3.0" defer></script>
+<script src="spiel.js?v=3.0" defer></script>
+<script src="supabase.js?v=3.0" defer></script>
+<script src="account.js?v=3.0" defer></script>
 </head>
 <body>
 <header class="top">
@@ -34,6 +34,7 @@
     <h2 id="versus-title">VERSUS · LIVE-RENNEN</h2>
     <div id="versus-modes" class="mode-actions" hidden>
       <button id="versus-ranked-mode" class="secondary" type="button" aria-pressed="false"><strong>Ranked</strong><span>Automatische Gegnersuche mit Elo</span></button>
+      <button id="versus-casual-mode" class="secondary" type="button" aria-pressed="false"><strong>Schnellspiel</strong><span>Gegner suchen ohne Konto und Elo</span></button>
       <button id="versus-private-mode" class="secondary" type="button" aria-pressed="false"><strong>Privaträume</strong><span>Freunde per Link oder QR einladen</span></button>
     </div>
     <div class="versus-actions" id="quick-controls" hidden>
@@ -98,11 +99,16 @@
         <h2>ZEIT</h2>
         <div id="time">00:00.00</div>
         <div class="stats"><span id="moves">0 Züge</span><span id="pawns"></span><span id="best"></span></div>
+        <p id="solo-countdown" role="status" hidden></p>
+        <div id="daily-actions" hidden>
+          <button id="daily-ranked" class="secondary" type="button">Gewerteten Lauf starten</button>
+          <button id="daily-board-open" class="secondary" type="button">Tagesrangliste</button>
+        </div>
         <button id="restart" class="secondary">↻ Neustart</button>
       </section>
       <section class="panel" id="medal-panel">
         <h2>ZEITMEDAILLEN</h2>
-        <button id="hints-toggle" class="secondary" type="button" aria-pressed="true">Zughinweise <span id="hints-state" aria-hidden="true">An</span></button>
+        <button id="hints-toggle" class="secondary" type="button" aria-pressed="true"><span>Zughinweise</span><span id="hints-state" aria-hidden="true">An</span></button>
         <div id="medals"></div>
       </section>
       <section class="panel ghost-panel" id="ghost-panel">
@@ -202,6 +208,14 @@
       <button id="account-play" class="secondary" type="button">Zum Spiel</button>
       <button id="account-logout" class="secondary" type="button">Abmelden</button>
     </div>
+  </dialog>
+  <dialog id="daily-board-dialog" aria-labelledby="daily-board-title">
+    <div class="account-head">
+      <h2 id="daily-board-title">Tagesrangliste</h2>
+      <form method="dialog"><button class="secondary" aria-label="Tagesrangliste schließen">×</button></form>
+    </div>
+    <p id="daily-board-status" role="status"></p>
+    <ol id="daily-board-players"></ol>
   </dialog>
   <dialog id="leaderboard-dialog" aria-labelledby="leaderboard-title">
     <div class="account-head">

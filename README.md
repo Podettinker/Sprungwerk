@@ -14,3 +14,7 @@ Der kostenlose Render-Dienst kann bei Inaktivität einschlafen. Laufende Versus-
 - Lege in Render unter **Environment** die Variable `SUPABASE_SECRET_KEY` mit einem Supabase Secret Key an. Der Schlüssel gehört ausschließlich auf den Server. Ohne ihn sind Quick-Pairing-Rennen ungewertet.
 - Ergänze in den erlaubten Redirect-URLs neben `/?account=1` auch `/?account=recovery` auf der öffentlichen Spieladresse. Passwort-Reset und E-Mail-Änderung brauchen funktionierenden Mailversand.
 - Elo startet bei 1000 und gilt für Quick Pairing. Die Rangliste zeigt die ersten 100 Plätze.
+
+## Tagesrangliste
+
+Führe zusätzlich `daily.sql` im Supabase SQL Editor aus. Die Wertung verwendet denselben Render-Schlüssel `SUPABASE_SECRET_KEY` wie die Elo-Rangliste. Jeder darf die Tagesrangliste ansehen. Für einen Eintrag muss ein angemeldeter Spieler im Tagesrennen auf **Gewerteten Lauf starten** klicken. Die Rangliste behält nur die schnellste bestätigte Zeit je Konto und Berliner Kalendertag.

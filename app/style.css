@@ -243,3 +243,13 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #solo-size { font: inherit; background: #141d15; color: var(--ink); border: 1px solid #75946a; border-radius: 6px; padding: 8px; }
 #invite-link-input { display: block; width: 100%; margin-top: 6px; }
 #invite-link-input[hidden] { display: none; }
+#hints-toggle { display: flex; flex-wrap: nowrap; align-items: center; white-space: nowrap; text-align: left; }
+#hints-toggle span:last-child { margin-left: auto; }
+#daily-actions:not([hidden]) { display: grid; gap: 6px; margin-bottom: 8px; }
+#solo-countdown:not([hidden]) { color: var(--lime); font-weight: 750; margin: 8px 0; }
+#daily-board-dialog { width: min(475px, calc(100vw - 32px)); padding: 18px; border: 1px solid #75946a; border-radius: 14px; background: #1b2b20; color: var(--ink); }
+#daily-board-dialog::backdrop { background: #111911d9; }
+#daily-board-players li { padding: 6px; }
+#daily-board-players time { margin-left: 12px; color: var(--lime); }
+#solo-start-form label:has(#solo-hints) { display: flex; align-items: center; gap: 7px; }
+#solo-start-form #solo-hints { width: auto; margin: 0; }
