@@ -64,7 +64,7 @@ function installVersus(game) {
       body: JSON.stringify({action, ...payload}), signal: AbortSignal.timeout(6000)
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error);
+    if (!response.ok) throw Object.assign(new Error(data.error), {status: response.status});
     return data;
   }
 
@@ -162,6 +162,10 @@ function installVersus(game) {
       get('versus-hints').checked = data.hints;
       get('versus-target').value = String(data.target);
       get('versus-enemy').value = data.enemy;
+      get('versus-handicap').value = data.handicap || 'off';
+      get('versus-extra-host').value = data.extraHost ?? 0;
+      get('versus-extra-guest').value = data.extraGuest ?? 0;
+      updateHandicapFields();
     }
     const start = get('versus-start');
     const between = !data.quick && data.host && !data.ended && !data.setup && (data.start === null || data.complete);
@@ -189,7 +193,10 @@ function installVersus(game) {
     const poll = action === 'state' || action === 'quick-state';
     if (busy || (poll && polling)) return;
     if (poll) polling = true;
-    else busy = true;
+    else {
+      busy = true;
+      get('versus-action-error').hidden = true;
+    }
     const attempt = generation;
     const sentAt = performance.now();
     try {
@@ -216,6 +223,12 @@ function installVersus(game) {
       receive(data, sentAt, payload?.focus);
     } catch (error) {
       if (attempt === generation) {
+        if (error.status && session && !poll) {
+          const note = get('versus-action-error');
+          note.textContent = error.message;
+          note.hidden = false;
+          return;
+        }
         if (ticket) {
           stop();
           open(currentMode);
@@ -272,6 +285,9 @@ function installVersus(game) {
     get('versus-start').hidden = true;
     get('versus-new-map').hidden = true;
     get('versus-give-up').hidden = true;
+    get('versus-restart').hidden = true;
+    get('versus-action-error').hidden = true;
+    updateHandicapFields();
     get('versus-invite').replaceChildren();
     message.textContent = invited ? 'Einladung zu Raum ' + inviteCode + '.'
       : mode === 'private' ? 'Eröffne einen Raum oder tritt mit einem Raumcode bei.'
@@ -307,9 +323,15 @@ function installVersus(game) {
     }
   });
   get('versus-leave').addEventListener('click', leave);
+  function updateHandicapFields() {
+    get('versus-extra-fields').hidden = get('versus-handicap').value !== 'manual';
+  }
+  get('versus-handicap').addEventListener('change', updateHandicapFields);
   const settings = () => ({
     size: get('versus-size').value, hints: get('versus-hints').checked,
-    target: Number(get('versus-target').value), enemy: get('versus-enemy').value
+    target: Number(get('versus-target').value), enemy: get('versus-enemy').value,
+    handicap: get('versus-handicap').value,
+    extraHost: Number(get('versus-extra-host').value), extraGuest: Number(get('versus-extra-guest').value)
   });
   async function findOpponent() {
     if (ticket) {
@@ -374,6 +396,9 @@ function installVersus(game) {
   get('result-rematch').addEventListener('click', () => request('quick-rematch', {round: snapshot.round}));
   get('result-same').addEventListener('click', () => request('start'));
   get('result-next').addEventListener('click', () => request('start', {newMap: true}));
+  get('versus-restart').addEventListener('click', () => {
+    if (snapshot) request('restart-run', {round: snapshot.round, attempt: snapshot.player.attempt});
+  });
   get('versus-give-up').addEventListener('click', () => {
     if (snapshot && window.confirm('Diesen Lauf aufgeben?')) request('give-up', {round: snapshot.round});
   });
@@ -421,6 +446,7 @@ function installVersus(game) {
 
   return {
     leave,
-    move: (cell, focus) => request('move', {cell, round: snapshot.round, moves: snapshot.player.moves, hits: snapshot.player.hits, focus})
+    invited,
+    move: (cell, focus) => request('move', {cell, round: snapshot.round, moves: snapshot.player.moves, hits: snapshot.player.hits, attempt: snapshot.player.attempt, focus})
   };
 }

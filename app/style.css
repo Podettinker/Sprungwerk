@@ -256,3 +256,9 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
   .versus-live .top-nav { display: none; }
 }
 #versus-opponent { overflow-wrap: anywhere; min-width: 0; }
+.brand { color: var(--ink); text-decoration: none; }
+.brand:hover { color: var(--lime); }
+#versus-extra-fields input { width: 65px; }
+#versus-action-error { color: #ffbaba; margin: 4px 0 8px; }
+.extra-enemies { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
+.extra-enemy { border-color: #ffae91; background: #882e31; }

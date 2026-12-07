@@ -7,16 +7,16 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.1">
-<script src="qrcode.js?v=3.1" defer></script>
-<script src="versus.js?v=3.1" defer></script>
-<script src="spiel.js?v=3.1" defer></script>
-<script src="supabase.js?v=3.1" defer></script>
-<script src="account.js?v=3.1" defer></script>
+<link rel="stylesheet" href="style.css?v=3.2">
+<script src="qrcode.js?v=3.2" defer></script>
+<script src="versus.js?v=3.2" defer></script>
+<script src="spiel.js?v=3.2" defer></script>
+<script src="supabase.js?v=3.2" defer></script>
+<script src="account.js?v=3.2" defer></script>
 </head>
 <body>
 <header class="top">
-  <div class="brand"><span aria-hidden="true">♞</span> SPRUNGWERK</div>
+  <a class="brand" id="home-link" href="/" aria-label="Sprungwerk, Startseite"><span aria-hidden="true">♞</span> SPRUNGWERK</a>
   <nav class="top-nav" aria-label="Spielmodi">
     <button id="solo-nav" class="secondary" type="button" aria-current="page">Solo</button>
     <button id="versus-toggle" class="secondary" type="button">Versus</button>
@@ -31,7 +31,7 @@
 </header>
 <main>
   <section class="intro">
-    <div><p class="eyebrow">SCHACH-PARKOUR</p><h1>Der Springer</h1></div>
+    <h1>Sprungwerk</h1>
     <p>Fange alle Bauern und erreiche die Zielflagge so schnell wie möglich.</p>
   </section>
   <section id="solo-setup" class="panel mode-setup" aria-labelledby="solo-title" hidden>
@@ -78,6 +78,16 @@
           <option value="none">Aus</option><option value="random">Zufällig</option><option value="rook">Turm</option><option value="bishop">Läufer</option>
           <option value="king">König</option><option value="queen">Dame</option>
         </select>
+        <label for="versus-handicap">Handicap</label>
+        <select id="versus-handicap">
+          <option value="off">Aus</option><option value="elo">Nach Elo</option><option value="manual">Manuell</option>
+        </select>
+        <div id="versus-extra-fields" class="versus-actions" hidden>
+          <label for="versus-extra-host">Zusatzfiguren für Host</label>
+          <input id="versus-extra-host" type="number" min="0" max="20" value="0">
+          <label for="versus-extra-guest">Zusatzfiguren für Gast</label>
+          <input id="versus-extra-guest" type="number" min="0" max="20" value="0">
+        </div>
         <button id="versus-save-setup" class="secondary" hidden>Übernehmen</button>
         <button id="versus-cancel-setup" class="secondary" hidden>Zurück</button>
         <small id="versus-setup-note" hidden>Geänderte Regeln starten eine neue Serie bei 0:0.</small>
@@ -94,12 +104,14 @@
       <span id="versus-opponent" hidden></span>
     </div>
     <p id="versus-message" role="status"></p>
+    <p id="versus-action-error" role="status" hidden></p>
     <div id="versus-invite"></div>
     <div class="versus-actions">
       <button id="versus-start" class="secondary" hidden>Rennen starten</button>
       <button id="versus-new-map" class="secondary" hidden>Revanche · neue Karte</button>
       <button id="versus-room-setup" class="secondary" hidden>Raum-Setup</button>
       <button id="versus-leave" class="secondary" hidden>Verlassen</button>
+      <button id="versus-restart" class="secondary" hidden>Zum Start</button>
       <button id="versus-give-up" class="secondary" hidden>Aufgeben</button>
     </div>
   </section>

@@ -28,7 +28,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   }
 
   function freshPlayer(token, id, course) {
-    return {token, id, cell: course.start, moves: 0, pawns: new Set(course.pawns), used: new Set(), finishedAt: null, gaveUpAt: null, hits: 0};
+    return {token, id, cell: course.start, moves: 0, pawns: new Set(course.pawns), used: new Set(), finishedAt: null, gaveUpAt: null, hits: 0, attempt: 0};
   }
 
   const done = player => player.finishedAt !== null || player.gaveUpAt !== null;
@@ -38,21 +38,25 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   const targets = [1, 3, 5, 10];
   const pieces = ['rook', 'bishop', 'king', 'queen'];
   const enemies = ['none', 'random', ...pieces];
+  const extraCount = value => Number.isInteger(value) ? Math.min(20, Math.max(0, value)) : 0;
   const settings = data => ({
     hints: data.hints !== false, target: targets.includes(data.target) ? data.target : 3,
-    enemy: enemies.includes(data.enemy) ? data.enemy : data.rook === true ? 'rook' : 'none'
+    enemy: enemies.includes(data.enemy) ? data.enemy : data.rook === true ? 'rook' : 'none',
+    handicap: ['elo', 'manual'].includes(data.handicap) ? data.handicap : 'off',
+    extraHost: extraCount(data.extraHost), extraGuest: extraCount(data.extraGuest)
   });
   const seriesOver = room => room.scores.some(score => score >= room.target);
 
-  function freshTrack(size, enemy, previous) {
+  function freshTrack(size, enemy, previous, withHandicap = false) {
     const required = enemy === 'random' ? pieces : enemy === 'none' ? [] : [enemy];
     for (;;) {
       const seed = randomInt(1, 0x100000000);
       const course = makeCourse(seed, size);
       const patrols = Object.fromEntries(required.map(piece => [piece, enemyPatrol(course, piece)]));
-      if (required.every(piece => patrols[piece].length) && (!previous || boardId(course) !== previous)) {
-        return {seed, course, patrols};
-      }
+      const extraPatrols = withHandicap ? pieces.map(piece => ({piece, path: patrols[piece] ?? enemyPatrol(course, piece)}))
+        .filter(patrol => patrol.path.length) : [];
+      if (required.every(piece => patrols[piece].length) && (!withHandicap || extraPatrols.length) &&
+          (!previous || boardId(course) !== previous)) return {seed, course, patrols, extraPatrols};
     }
   }
 
@@ -86,6 +90,59 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   function enemyCell(room, now) {
     const tick = patrolTick(room, now);
     return tick < 0 ? null : room.patrol[tick % room.patrol.length];
+  }
+
+  function handicapCounts(room) {
+    if (room.handicap === 'manual') return [room.extraHost, room.extraGuest];
+    if (room.handicap !== 'elo') return [0, 0];
+    const [host, guest] = room.profiles.map(profile => profile.elo);
+    if (!Number.isInteger(host) || !Number.isInteger(guest)) return null;
+    return [Math.floor(Math.max(0, host - guest) / 20), Math.floor(Math.max(0, guest - host) / 20)];
+  }
+
+  function buildHandicap(room, counts) {
+    const options = room.extraPatrols.flatMap(patrol =>
+      patrol.path.map((_, offset) => ({...patrol, offset})));
+    room.extraTracks = counts.map(count => {
+      const remaining = [...options];
+      return Array.from({length: count}, () => remaining.length
+        ? remaining.splice(randomInt(remaining.length), 1)[0]
+        : options[randomInt(options.length)]);
+    });
+    room.extraTick = -1;
+  }
+
+  function extraTick(room, now) {
+    if (room.ended || room.start === null || now < room.start || complete(room)) return -1;
+    return Math.floor((now - room.start) / 1000);
+  }
+
+  const extraCell = (patrol, tick) => patrol.path[(tick + patrol.offset) % patrol.path.length];
+
+  function extraFigures(room, id, now) {
+    const tick = extraTick(room, now);
+    if (tick < 0) return [];
+    return room.extraTracks[id].map(patrol => ({piece: patrol.piece, cell: extraCell(patrol, tick)}));
+  }
+
+  function advanceHandicap(room, now) {
+    const tick = extraTick(room, now);
+    if (tick <= room.extraTick) return;
+    for (const player of room.players) {
+      if (done(player)) continue;
+      const hit = room.extraTracks[player.id].some(patrol => {
+        const first = Math.max(room.extraTick + 1, tick - patrol.path.length + 1);
+        for (let cursor = first; cursor <= tick; cursor++) {
+          if (player.cell === extraCell(patrol, cursor)) return true;
+        }
+        return false;
+      });
+      if (hit) {
+        sendToStart(room, player);
+        room.revision++;
+      }
+    }
+    room.extraTick = tick;
   }
 
   const ratingsEnabled = Boolean(supabaseUrl && supabaseSecretKey);
@@ -155,6 +212,9 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     return {
       code: room.code, quick: Boolean(room.quick), casual: Boolean(room.quick && !room.quick.rated), host: player.id === 0, size: room.size, hints: room.hints, seed: room.seed,
       round: room.round, revision: room.revision, now, start: room.start, winner: room.winner,
+      extraFigures: extraFigures(room, player.id, now),
+      handicaps: room.extraTracks.map(tracks => tracks.length),
+      handicap: room.handicap, extraHost: room.extraHost, extraGuest: room.extraGuest,
       scores: room.scores, target: room.target, seriesOver: seriesOver(room), enemy: room.enemy,
       piece: room.piece, enemyCell: enemyCell(room, now), setup: room.setup, stopAt: room.stopAt,
       departed: Boolean(room.quick?.departed),
@@ -166,7 +226,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
           : {points: -room.quick.match.rating.points, total: room.quick.match.rating.loserRating})} : null,
       ended: room.ended, complete: complete(room), player: {id: player.id, ...room.profiles[player.id], cell: player.cell, moves: player.moves,
         pawns: [...player.pawns], used: [...player.used], finishedAt: player.finishedAt,
-        gaveUp: player.gaveUpAt !== null, gaveUpAt: player.gaveUpAt, hits: player.hits},
+        gaveUp: player.gaveUpAt !== null, gaveUpAt: player.gaveUpAt, hits: player.hits, attempt: player.attempt},
       opponent: opponent ? {...room.profiles[opponent.id], cell: opponent.cell, moves: opponent.moves, pawns: opponent.pawns.size,
         finishedAt: opponent.finishedAt, gaveUp: opponent.gaveUpAt !== null} : null
     };
@@ -179,11 +239,11 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     if (rooms.size >= 300) return null;
     let code;
     do { code = randomBytes(3).toString('hex').toUpperCase(); } while (rooms.has(code));
-    const track = freshTrack(size, options.enemy);
+    const track = freshTrack(size, options.enemy, null, Boolean(options.handicap && options.handicap !== 'off'));
     const host = freshPlayer(randomBytes(24).toString('hex'), 0, track.course);
     const room = {code, size, ...options, ...track, scores: [0, 0], setup: false,
       players: [host], profiles: [{name: 'Gast', elo: null}, {name: 'Gast', elo: null}], lastActive: Date.now(), round: 0, revision: 0, start: null,
-      winner: null, ended: false, patrolTick: -1, stopAt: null, piece: null, patrol: []};
+      winner: null, ended: false, patrolTick: -1, stopAt: null, piece: null, patrol: [], extraTracks: [[], []], extraTick: -1};
     rooms.set(code, room);
     return room;
   }
@@ -373,6 +433,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     if (!player) return [403, {error: 'Du gehörst nicht zu diesem Raum.'}];
     const now = Date.now();
     advancePatrol(room, now);
+    advanceHandicap(room, now);
     if (action === 'leave') {
       if (room.quick && room.start !== null && now >= room.start && !room.ended) {
         if (!complete(room)) {
@@ -433,10 +494,15 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       const options = settings(data);
       const sizeChanged = room.size !== data.size;
       const enemyChanged = room.enemy !== options.enemy;
+      const handicapChanged = room.handicap !== options.handicap;
       if (seriesOver(room) || sizeChanged || Object.keys(options).some(key => options[key] !== room[key])) {
         room.size = data.size;
         Object.assign(room, options);
-        if (sizeChanged || enemyChanged) Object.assign(room, freshTrack(room.size, room.enemy));
+        if (sizeChanged || enemyChanged || handicapChanged) {
+          Object.assign(room, freshTrack(room.size, room.enemy, null, room.handicap !== 'off'));
+        }
+        room.extraTracks = [[], []];
+        room.extraTick = -1;
         room.scores = [0, 0];
         room.start = null;
         room.winner = null;
@@ -448,9 +514,12 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       return [200, view(room, room.players[0])];
     }
     if (canConfigure && action === 'start' && !room.setup && !seriesOver(room) && room.players.length === 2) {
+      const counts = handicapCounts(room);
+      if (!counts) return [409, {error: 'Für das Elo-Handicap müssen beide Spieler mit verfügbarem Elo eingeloggt sein.'}];
       if (room.start !== null && data.newMap === true) {
-        Object.assign(room, freshTrack(room.size, room.enemy, boardId(room.course)));
+        Object.assign(room, freshTrack(room.size, room.enemy, boardId(room.course), room.handicap !== 'off'));
       }
+      buildHandicap(room, counts);
       const choices = pieces.filter(piece => piece !== room.piece);
       room.piece = room.enemy === 'random' ? choices[randomInt(choices.length)] : room.enemy;
       room.patrol = room.patrols[room.piece] ?? [];
@@ -465,17 +534,21 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     }
     const active = !room.ended && !complete(room) && room.start !== null && now >= room.start &&
       !done(player) && data.round === room.round;
+    if (active && action === 'restart-run' && data.attempt === player.attempt) {
+      Object.assign(player, freshPlayer(player.token, player.id, room.course), {attempt: player.attempt + 1});
+      room.revision++;
+    }
     if (active && action === 'give-up') {
       player.gaveUpAt = now;
       room.stopAt = now;
       award(room, room.players.find(member => member !== player).id);
       room.revision++;
     }
-    if (active && action === 'move' && data.moves === player.moves && data.hits === player.hits &&
+    if (active && action === 'move' && (data.attempt ?? 0) === player.attempt && data.moves === player.moves && data.hits === player.hits &&
         room.course.platforms.has(data.cell) && !player.used.has(data.cell) &&
         neighbors(player.cell, room.course).includes(data.cell)) {
       if (room.course.fragile.has(player.cell)) player.used.add(player.cell);
-      if (data.cell === enemyCell(room, now)) {
+      if (data.cell === enemyCell(room, now) || extraFigures(room, player.id, now).some(figure => figure.cell === data.cell)) {
         sendToStart(room, player);
       } else {
         player.cell = data.cell;

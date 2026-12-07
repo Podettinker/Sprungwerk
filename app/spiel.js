@@ -229,6 +229,9 @@ if (typeof document !== 'undefined') {
   enemyMarker.textContent = '♜';
   enemyMarker.setAttribute('aria-hidden', 'true');
   enemyMarker.hidden = true;
+  const extraMarkers = document.createElement('div');
+  extraMarkers.className = 'extra-enemies';
+  extraMarkers.setAttribute('aria-hidden', 'true');
   const enemySymbols = {rook: '♜', bishop: '♝', king: '♚', queen: '♛'};
   let hitAtMove = null;
   let raceOffset = 0;
@@ -295,6 +298,25 @@ if (typeof document !== 'undefined') {
     enemyMarker.textContent = enemySymbols[piece];
     enemyMarker.style.left = ((cell % course.width + 0.5) / course.width * 100) + '%';
     enemyMarker.style.top = ((Math.floor(cell / course.width) + 0.5) / course.height * 100) + '%';
+  }
+
+  function placeExtraFigures(figures) {
+    while (extraMarkers.childElementCount > figures.length) extraMarkers.lastElementChild.remove();
+    const seen = new Map();
+    for (const [index, {piece, cell}] of figures.entries()) {
+      if (!extraMarkers.children[index]) {
+        const marker = document.createElement('span');
+        marker.className = 'enemy-marker extra-enemy';
+        extraMarkers.append(marker);
+      }
+      const marker = extraMarkers.children[index];
+      const overlap = seen.get(cell) || 0;
+      seen.set(cell, overlap + 1);
+      const offset = (overlap % 3) * .13;
+      marker.textContent = enemySymbols[piece];
+      marker.style.left = ((cell % course.width + 0.42 + offset) / course.width * 100) + '%';
+      marker.style.top = ((Math.floor(cell / course.width) + 0.43 + offset) / course.height * 100) + '%';
+    }
   }
 
   function soloEnemyCell(now) {
@@ -396,7 +418,9 @@ if (typeof document !== 'undefined') {
     message.classList.toggle('counting-down', race.start !== null && !ready && !race.setup && !race.ended);
     if (!message.dataset.offline && message.textContent !== text) message.textContent = text;
     get('versus-clock').hidden = !ready;
-    get('versus-give-up').hidden = !ready || race.ended || race.complete || race.player.finishedAt !== null || race.player.gaveUp;
+    const canPlay = ready && !race.ended && !race.complete && race.player.finishedAt === null && !race.player.gaveUp;
+    get('versus-give-up').hidden = !canPlay;
+    get('versus-restart').hidden = !canPlay;
     if (ready) {
       elapsed = Math.max(0, (race.player.finishedAt ?? race.player.gaveUpAt ?? race.stopAt ?? clock) - race.start);
       updateTime();
@@ -489,7 +513,7 @@ if (typeof document !== 'undefined') {
       }
       if (!tile.disabled) tile.addEventListener('click', event => jump(cell, event.detail === 0));
       return tile;
-    }), ghostMarker, enemyMarker);
+    }), ghostMarker, enemyMarker, extraMarkers);
     updateGhost();
     if (focusCell) (board.querySelector('.possible, .current:not(:disabled)') || (versus ? get('versus-toggle') : get('restart'))).focus();
   }
@@ -564,6 +588,7 @@ if (typeof document !== 'undefined') {
       }
     }
     placeEnemy(null);
+    placeExtraFigures([]);
     position = course.start;
     available = new Set(course.platforms);
     recording = [{cell: position, at: 0}];
@@ -686,6 +711,15 @@ if (typeof document !== 'undefined') {
     get('new').hidden = true;
   }
 
+  get('home-link').addEventListener('click', event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    if (versusController.invited) {
+      if (!versusController.leave()) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
+    showSetup('solo');
+  });
   get('solo-nav').addEventListener('click', () => {if (currentMode !== 'solo' || get('solo-setup').hidden) showSetup('solo');});
   get('daily-toggle').addEventListener('click', () => {if (currentMode !== 'daily') showSetup('daily');});
   get('solo-start-form').addEventListener('submit', event => {
@@ -719,6 +753,7 @@ if (typeof document !== 'undefined') {
       race = null;
       raceReady = false;
       enemyMarker.hidden = true;
+      placeExtraFigures([]);
       document.body.classList.remove('versus-live');
       get('versus-message').removeAttribute('data-offline');
       cancelAnimationFrame(frame);
@@ -731,6 +766,7 @@ if (typeof document !== 'undefined') {
     exit() {
       versus = false;
       enemyMarker.hidden = true;
+      placeExtraFigures([]);
       document.body.classList.remove('versus-live');
       race = null;
       raceReady = false;
@@ -742,11 +778,12 @@ if (typeof document !== 'undefined') {
     state(data, offset, focus) {
       const first = !race;
       const newMap = first || data.seed !== race.seed;
-      const hit = !first && data.round === race.round && data.player.hits > race.player.hits;
+      const restarted = !first && data.round === race.round && data.player.attempt !== race.player.attempt;
+      const hit = !first && !restarted && data.round === race.round && data.player.hits > race.player.hits;
       const won = data.winner === data.player.id && (first || race.winner !== data.winner || race.round !== data.round);
-      if (first || data.round !== race.round) hitAtMove = null;
+      if (first || restarted || data.round !== race.round) hitAtMove = null;
       if (hit) hitAtMove = data.player.moves;
-      const changed = newMap || hit || data.round !== race.round || data.player.moves !== race.player.moves ||
+      const changed = newMap || restarted || hit || data.round !== race.round || data.player.moves !== race.player.moves ||
         data.player.finishedAt !== race.player.finishedAt || data.player.gaveUp !== race.player.gaveUp || data.complete !== race.complete || data.ended !== race.ended;
       race = data;
       raceOffset = offset;
@@ -773,10 +810,12 @@ if (typeof document !== 'undefined') {
       }
       const score = get('versus-score');
       score.hidden = false;
+      const handicap = data.handicaps?.some(Boolean) ? ' · Zusatzfiguren ' + data.handicaps[data.player.id] + ':' + data.handicaps[1 - data.player.id] : '';
       const scoreText = 'Du ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] +
-        ' Gegner · First to ' + data.target + (Number.isInteger(data.player.elo) ? ' · Du: ' + data.player.elo + ' Elo' : '');
+        ' Gegner · First to ' + data.target + (Number.isInteger(data.player.elo) ? ' · Du: ' + data.player.elo + ' Elo' : '') + handicap;
       if (score.textContent !== scoreText) score.textContent = scoreText;
       placeEnemy(data.setup || data.ended ? null : data.enemyCell, data.piece);
+      placeExtraFigures(data.setup || data.ended ? [] : data.extraFigures || []);
       if (won && !matchMedia('(prefers-reduced-motion: reduce)').matches) score.animate([{transform:'scale(1)'}, {transform:'scale(1.09)'}, {transform:'scale(1)'}],
         {duration:420});
       if (hit && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
