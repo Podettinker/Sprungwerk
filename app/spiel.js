@@ -420,7 +420,7 @@ if (typeof document !== 'undefined') {
         const row = document.createElement('li');
         const time = document.createElement('time');
         time.textContent = format(player.time_ms);
-        row.append(player.display_name, time);
+        row.append(playerNameControl(player), time);
         soloBoardPlayers.append(row);
       }
     } catch (error) {
@@ -850,7 +850,7 @@ if (typeof document !== 'undefined') {
         const row = document.createElement('li');
         const time = document.createElement('time');
         time.textContent = format(player.time_ms);
-        row.append(player.display_name, time);
+        row.append(playerNameControl(player), time);
         list.append(row);
       }
     } catch (error) {
@@ -866,9 +866,7 @@ if (typeof document !== 'undefined') {
       get('download').hidden = !response.ok;
     }).catch(() => {});
   }
-  const soloSize = get('solo-size');
   const soloHints = get('solo-hints');
-  soloSize.replaceChildren(...[...sizePicker.options].map(option => option.cloneNode(true)));
   let currentMode = null;
   let nextMode = null;
 
@@ -893,7 +891,6 @@ if (typeof document !== 'undefined') {
     daily = mode === 'daily' ? dailyChallenge() : null;
     get('daily-date').textContent = daily ? daily.label : '';
     get('daily-status').hidden = true;
-    soloSize.value = sizeName;
     soloHints.checked = showHints;
     sizePicker.value = daily ? 'large' : sizeName;
     get('game-layout').hidden = true;
@@ -914,7 +911,8 @@ if (typeof document !== 'undefined') {
   get('daily-toggle').addEventListener('click', () => {if (currentMode !== 'daily' || get('daily-setup').hidden) showSetup('daily');});
   get('solo-start-form').addEventListener('submit', event => {
     event.preventDefault();
-    startSolo(soloSize.value);
+    const size = event.submitter?.value;
+    if (size && Object.hasOwn(sizes, size)) startSolo(size);
   });
   mapInput.addEventListener('input', () => mapInput.setCustomValidity(''));
   get('solo-map-form').addEventListener('submit', event => {

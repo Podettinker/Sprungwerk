@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.9.0">
-<script src="qrcode.js?v=3.9.0" defer></script>
-<script src="supabase.js?v=3.9.0" defer></script>
-<script src="account.js?v=3.9.0" defer></script>
-<script src="versus.js?v=3.9.0" defer></script>
-<script src="spiel.js?v=3.9.0" defer></script>
+<link rel="stylesheet" href="style.css?v=3.10.0">
+<script src="qrcode.js?v=3.10.0" defer></script>
+<script src="supabase.js?v=3.10.0" defer></script>
+<script src="account.js?v=3.10.0" defer></script>
+<script src="versus.js?v=3.10.0" defer></script>
+<script src="spiel.js?v=3.10.0" defer></script>
 </head>
 <body>
 <header class="top">
@@ -24,7 +24,6 @@
     <button id="leaderboard-open" class="secondary" type="button">Leaderboard</button>
   </nav>
   <div class="top-actions">
-    <span id="account-elo" hidden></span>
     <button id="account-toggle" class="secondary" type="button" hidden>Log in</button>
   </div>
 </header>
@@ -36,10 +35,13 @@
   <section id="solo-setup" class="panel mode-setup" aria-labelledby="solo-title" hidden>
     <h2 id="solo-title">Solo courses</h2>
     <form id="solo-start-form" class="versus-actions">
-      <label for="solo-size">Size</label>
-      <select id="solo-size"></select>
+      <div class="size-buttons" role="group" aria-label="Start a course by size">
+        <button class="secondary" type="submit" value="small">Small</button>
+        <button class="secondary" type="submit" value="medium">Medium</button>
+        <button class="secondary" type="submit" value="large">Large</button>
+        <button class="secondary" type="submit" value="extra">Very large</button>
+      </div>
       <label><input id="solo-hints" type="checkbox"> Show legal moves</label>
-      <button class="secondary">Start course</button>
     </form>
     <details id="solo-map-options">
       <summary>Load by map ID</summary>
@@ -62,13 +64,28 @@
   <section class="panel versus" id="versus" hidden>
     <h2 id="versus-title">VERSUS · LIVE RACE</h2>
     <div id="versus-modes" class="mode-actions" hidden>
-      <button id="versus-ranked-mode" class="secondary" type="button" aria-pressed="false"><strong>Ranked</strong><span>Online matchmaking with Elo</span></button>
-      <button id="versus-casual-mode" class="secondary" type="button" aria-pressed="false"><strong>Quick play</strong><span>Find an opponent without an account or Elo</span></button>
+      <section class="matchmaking-card" aria-labelledby="ranked-heading">
+        <h3 id="ranked-heading">Ranked</h3>
+        <div class="size-buttons" role="group" aria-label="Ranked map size">
+        <button class="secondary" type="button" data-match-mode="ranked" data-size="small">Small</button>
+        <button class="secondary" type="button" data-match-mode="ranked" data-size="medium">Medium</button>
+        <button class="secondary" type="button" data-match-mode="ranked" data-size="large">Large</button>
+        <button class="secondary" type="button" data-match-mode="ranked" data-size="extra">Very large</button>
+        </div>
+      </section>
+      <section class="matchmaking-card" aria-labelledby="casual-heading">
+        <h3 id="casual-heading">Quick play</h3>
+        <div class="size-buttons" role="group" aria-label="Quick play map size">
+        <button class="secondary" type="button" data-match-mode="casual" data-size="small">Small</button>
+        <button class="secondary" type="button" data-match-mode="casual" data-size="medium">Medium</button>
+        <button class="secondary" type="button" data-match-mode="casual" data-size="large">Large</button>
+        <button class="secondary" type="button" data-match-mode="casual" data-size="extra">Very large</button>
+        </div>
+      </section>
       <button id="versus-private-mode" class="secondary" type="button" aria-pressed="false"><strong>Private rooms</strong><span>Invite friends by link or QR code</span></button>
     </div>
     <div class="versus-actions" id="quick-controls" hidden>
-      <button id="quick-search" class="secondary" type="button">Find opponent</button>
-      <span id="quick-unavailable" hidden>Ranked play is available online.</span>
+      <button id="quick-search" class="secondary" type="button">Cancel search</button>
     </div>
     <div id="versus-setup" class="versus-actions">
       <div id="versus-host-settings">
@@ -254,7 +271,11 @@
     </form>
     <div id="account-profile" hidden>
       <p id="account-identity"></p>
-      <p id="account-profile-elo" hidden></p>
+      <section class="profile-stats" aria-labelledby="account-ratings-title">
+        <h3 id="account-ratings-title">Elo by map size</h3>
+        <dl id="account-ratings"></dl>
+        <button id="account-player-stats" type="button" class="secondary" hidden>Player statistics</button>
+      </section>
       <section class="profile-stats" aria-labelledby="profile-stats-title">
         <h3 id="profile-stats-title">Achievements</h3>
         <dl>
@@ -264,6 +285,7 @@
           <div><dt>Solo maps at #1</dt><dd id="profile-first" aria-live="polite">—</dd></div>
         </dl>
         <p>Medals earned on this browser.</p>
+        <button id="profile-map-list" class="secondary" type="button" hidden>View my #1 maps</button>
       </section>
       <form id="account-name-form" class="account-form">
         <label for="account-name">Display name</label>
@@ -303,13 +325,36 @@
     <div class="versus-actions" id="leaderboard-modes" role="group" aria-label="Leaderboard type">
       <button type="button" class="secondary" data-board="elo" aria-pressed="true">Elo</button>
       <button type="button" class="secondary" data-board="solo" aria-pressed="false">Solo first places</button>
+      <button type="button" class="secondary" data-board="medals" aria-pressed="false">Medals</button>
       <button type="button" class="secondary" data-board="daily" aria-pressed="false">Daily first places</button>
     </div>
+    <label id="leaderboard-size-label">Map size
+      <select id="leaderboard-size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="extra">Very large</option></select>
+    </label>
     <p id="leaderboard-status" role="status"></p>
     <table id="leaderboard-table" hidden>
-      <thead><tr><th>Rank</th><th>Player</th><th id="leaderboard-value">Elo</th><th id="leaderboard-games">Games</th></tr></thead>
+      <thead><tr><th>Rank</th><th>Player</th><th id="leaderboard-value">Elo</th><th id="leaderboard-games">Games</th><th id="leaderboard-bronze" hidden>Bronze</th></tr></thead>
       <tbody id="leaderboard-players"></tbody>
     </table>
+  </dialog>
+  <dialog id="player-dialog" aria-labelledby="player-title">
+    <div class="account-head">
+      <h2 id="player-title">Player profile</h2>
+      <form method="dialog"><button class="secondary" aria-label="Close player profile">×</button></form>
+    </div>
+    <p id="player-status" role="status"></p>
+    <div id="player-stats"></div>
+    <details id="player-history" hidden>
+      <summary>Rating history</summary>
+      <label>Map size
+        <select id="player-history-size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="extra">Very large</option></select>
+      </label>
+      <p id="player-history-status" role="status"></p>
+      <canvas id="player-history-chart" width="420" height="90" hidden aria-hidden="true"></canvas>
+      <ol id="player-history-games"></ol>
+    </details>
+    <h3 id="player-maps-title" hidden>Solo maps at #1</h3>
+    <ul id="player-maps"></ul>
   </dialog>
 </main>
 </body>

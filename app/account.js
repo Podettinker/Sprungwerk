@@ -50,31 +50,27 @@ window.sprungwerkAccountReady = (async function installAccount() {
 
   let eloRequest = 0;
   let loadedAccount = null;
-  function paintElo(elo) {
-    for (const id of ['account-elo', 'account-profile-elo']) {
-      const field = get(id);
-      field.hidden = !Number.isInteger(elo);
-      field.textContent = Number.isInteger(elo) ? elo + ' Elo' : '';
-    }
-  }
-
   async function loadElo(token, accountId) {
     const attempt = ++eloRequest;
+    const ratings = get('account-ratings');
+    const stats = get('account-player-stats');
     try {
       const response = await fetch('/api/account-rating', {
         headers: {Authorization: 'Bearer ' + token}, signal: AbortSignal.timeout(6000)
       });
-      const {elo} = await response.json();
-      if (attempt === eloRequest && user?.id === accountId) paintElo(elo);
+      const {elos, playerId} = await response.json();
+      if (attempt !== eloRequest || user?.id !== accountId) return;
+      if (!response.ok || !elos) throw new Error();
+      renderSizeRatings(ratings, elos);
+      stats.hidden = !playerId;
+      stats.onclick = () => void openPlayerProfile(playerId, sessionToken);
     } catch {
-      if (attempt === eloRequest && user?.id === accountId) paintElo(null);
+      if (attempt === eloRequest && user?.id === accountId) ratings.textContent = 'Ratings unavailable.';
     }
   }
 
-  window.addEventListener('sprungwerk-elo', event => {
-    if (!user || !Number.isInteger(event.detail)) return;
-    eloRequest++;
-    paintElo(event.detail);
+  window.addEventListener('sprungwerk-elo', () => {
+    if (user && sessionToken) void loadElo(sessionToken, user.id);
   });
 
   function showUser(next, token) {
@@ -85,7 +81,8 @@ window.sprungwerkAccountReady = (async function installAccount() {
     if (loadedAccount !== (user?.id ?? null)) {
       loadedAccount = user?.id ?? null;
       eloRequest++;
-      paintElo(null);
+      get('account-ratings').replaceChildren();
+      get('account-player-stats').hidden = true;
       if (user && token) void loadElo(token, user.id);
     }
     const displayName = typeof user?.user_metadata?.display_name === 'string' ? user.user_metadata.display_name : '';
@@ -147,14 +144,23 @@ window.sprungwerkAccountReady = (async function installAccount() {
     }
     const first = get('profile-first');
     first.textContent = '—';
+    const maps = get('profile-map-list');
+    maps.hidden = true;
+    maps.onclick = null;
     if (!user || !sessionToken) return;
     try {
       const response = await fetch('/api/account-achievements', {
         headers: {Authorization: 'Bearer ' + sessionToken}, signal: AbortSignal.timeout(6000)
       });
-      const {firstPlaces} = await response.json();
+      const {firstPlaces, playerId} = await response.json();
       if (!response.ok || !Number.isInteger(firstPlaces)) throw new Error();
-      if (attempt === achievementRequest) first.textContent = firstPlaces;
+      if (attempt === achievementRequest) {
+        first.textContent = firstPlaces;
+        if (firstPlaces > 0 && playerId) {
+          maps.hidden = false;
+          maps.onclick = () => void openPlayerProfile(playerId);
+        }
+      }
     } catch {
       if (attempt === achievementRequest) first.textContent = 'Unavailable';
     }
@@ -162,7 +168,10 @@ window.sprungwerkAccountReady = (async function installAccount() {
 
   function openAccount() {
     if (!dialog.open) dialog.showModal();
-    if (user) void loadAchievements();
+    if (user) {
+      void loadAchievements();
+      if (sessionToken) void loadElo(sessionToken, user.id);
+    }
   }
 
   function finishLogin() {

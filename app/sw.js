@@ -1,7 +1,7 @@
-const cacheName = 'sprungwerk-v3.9.0';
+const cacheName = 'sprungwerk-v3.10.0';
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache =>
-    cache.addAll(['./', './index.html', './style.css?v=3.9.0', './spiel.js?v=3.9.0', './versus.js?v=3.9.0', './qrcode.js?v=3.9.0', './account.js?v=3.9.0', './supabase.js?v=3.9.0', './icon.svg', './spiel.webmanifest'])
+    cache.addAll(['./', './index.html', './style.css?v=3.10.0', './spiel.js?v=3.10.0', './versus.js?v=3.10.0', './qrcode.js?v=3.10.0', './account.js?v=3.10.0', './supabase.js?v=3.10.0', './icon.svg', './spiel.webmanifest'])
   ).then(() => self.skipWaiting()));
 });
 self.addEventListener('activate', event => event.waitUntil(

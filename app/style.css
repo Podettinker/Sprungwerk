@@ -338,3 +338,23 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 
 #leaderboard-modes { margin: 8px 0 12px; }
 #leaderboard-modes [aria-pressed="true"] { border-color: var(--lime); color: var(--lime); }
+
+.size-buttons { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+.size-buttons .secondary, .mode-actions .size-buttons button { min-height: 42px; text-align: center; padding-inline: 8px; }
+#solo-start-form { gap: 10px 16px; }
+.matchmaking-card { padding: 12px; border: 1px solid var(--line); border-radius: 10px; }
+.matchmaking-card h3 { margin: 0 0 8px; color: var(--lime); font-size: 1.05rem; }
+#versus-private-mode { grid-column: 1 / -1; }
+.player-link { border: 0; background: none; padding: 0; color: var(--lime); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+#player-dialog { width: min(475px, calc(100vw - 32px)); max-height: 85dvh; padding: 18px; border: 1px solid #75946a; border-radius: 14px; background: #1b2b20; color: var(--ink); }
+#player-dialog::backdrop { background: #111911d9; }
+#player-dialog a { color: var(--lime); }
+.player-ratings { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+.player-ratings dd { margin: 0; }
+#player-history-chart { width: 100%; max-width: 420px; }
+#player-history-games { max-height: 12rem; overflow: auto; }
+#player-history select, #leaderboard-size { margin: 6px; background: var(--bg); color: var(--ink); }
+#account-ratings { grid-template-columns: repeat(2, 1fr); }
+#account-player-stats, #profile-map-list { margin-top: 8px; }
+@media (max-width: 720px) { .mode-actions { grid-template-columns: 1fr; } }
+@media (max-width: 420px) { .size-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

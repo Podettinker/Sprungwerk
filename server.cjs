@@ -163,24 +163,24 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     });
   }
 
-  async function publicProfile(identity) {
-    const name = typeof identity.user_metadata?.display_name === 'string'
-      ? identity.user_metadata.display_name.trim().slice(0, 24) : '';
-    if (!ratingsEnabled) return {name: name || 'Player', elo: null};
-    try {
-      const row = (await ratingsRequest('sprungwerk_ratings?select=rating&account_id=eq.' +
-        encodeURIComponent(identity.id) + '&limit=1'))[0];
-      return {name: name || 'Player', elo: row?.rating ?? 1000};
-    } catch {
-      return {name: name || 'Player', elo: null};
-    }
+  async function playerElos(id) {
+    if (!ratingsEnabled) return null;
+    return ratingsRequest('rpc/sprungwerk_player_elos', {p_account: id}).catch(() => null);
   }
 
-  async function roomMember(req) {
+  const sizeElo = (account, size) => account?.elos ? account.elos[size]?.elo ?? 1000 : null;
+
+  async function roomMember(req, size) {
     const identity = req.headers.authorization ? await verifiedIdentity(req) : null;
     if (!identity || identity.error) return {account: null, profile: {name: 'Guest', elo: null}};
-    const profile = await publicProfile(identity);
-    return {account: {id: identity.id, name: profile.name}, profile};
+    return memberFromIdentity(identity, size);
+  }
+
+  async function memberFromIdentity(identity, size) {
+    const name = typeof identity.user_metadata?.display_name === 'string'
+      ? identity.user_metadata.display_name.trim().slice(0, 24) : '';
+    const account = {id: identity.id, name: name || 'Player', elos: await playerElos(identity.id)};
+    return {account, profile: {name: account.name, elo: sizeElo(account, size)}};
   }
 
   const isRated = room => room.quick?.rated ?? room.ranked;
@@ -207,10 +207,12 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const match = room.ratingMatch;
     const settle = async attempt => {
       try {
-        match.rating = await ratingsRequest('rpc/sprungwerk_rate_match', {
+        match.rating = await ratingsRequest('rpc/sprungwerk_rate_size_match', {
           p_match: match.id, p_winner: winner.id, p_loser: loser.id,
-          p_winner_name: winner.name, p_loser_name: loser.name
+          p_winner_name: winner.name, p_loser_name: loser.name, p_size: room.size
         });
+        (winner.elos ??= {})[room.size] = {elo: match.rating.winnerRating};
+        (loser.elos ??= {})[room.size] = {elo: match.rating.loserRating};
         room.profiles[playerId].elo = match.rating.winnerRating;
         room.profiles[1 - playerId].elo = match.rating.loserRating;
         room.revision++;
@@ -322,28 +324,36 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     }
 
     const casual = data.action === 'quick-guest';
+    const size = data.size ?? 'extra';
+    if (!Object.hasOwn(sizes, size)) return [400, {error: 'Invalid course size.'}];
     const identity = casual ? {id: randomUUID()} : await verifiedIdentity(req);
     if (identity.error) return [identity.status, {error: identity.error}];
 
-    const profile = casual ? {name: 'Guest', elo: null} : await publicProfile(identity);
+    const {account, profile} = casual
+      ? {account: {id: identity.id, name: 'Guest', elos: null}, profile: {name: 'Guest', elo: null}}
+      : await memberFromIdentity(identity, size);
     const received = Date.now();
     const existing = [...searches.values()].find(search => search.account === identity.id &&
       (search.room ? !search.room.ended && !complete(search.room) : search.expiry >= received));
     if (existing) {
-      existing.expiry = received + 20_000;
-      return searchView(existing);
+      if (existing.size === size) {
+        existing.expiry = received + 20_000;
+        return searchView(existing);
+      }
+      if (existing.room) return [409, {error: 'You already have an active race.'}];
+      searches.delete(existing.ticket);
     }
-    const opponent = [...searches.values()].find(search => !search.room && search.casual === casual && search.account !== identity.id &&
+    const opponent = [...searches.values()].find(search => !search.room && search.casual === casual && search.size === size && search.account !== identity.id &&
       search.expiry >= received);
     if (!opponent && searches.size >= 600) return [503, {error: 'The matchmaking queue is full.'}];
-    const search = {ticket: randomBytes(24).toString('hex'), casual, account: identity.id,
-      name: profile.name, profile,
+    const search = {ticket: randomBytes(24).toString('hex'), casual, size, account: identity.id,
+      member: account, profile,
       expiry: received + 20_000};
     if (opponent) {
-      const room = openRoom('extra', {hints: true, enemy: 'random', target: 1});
+      const room = openRoom(size, {hints: true, enemy: 'random', target: 1});
       if (!room) return [503, {error: 'All rooms are currently occupied.'}];
       room.quick = {rated: !casual, ready: new Set(), deadline: received + 20_000, rematch: new Set()};
-      room.accounts = [{id: opponent.account, name: opponent.name}, {id: search.account, name: search.name}];
+      room.accounts = [opponent.member, search.member];
       const guest = freshPlayer(randomBytes(24).toString('hex'), 1, room.course);
       room.players.push(guest);
       room.profiles = [opponent.profile, search.profile];
@@ -450,7 +460,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     if (['quick-search', 'quick-guest', 'quick-state', 'quick-cancel'].includes(action)) return handleSearch(data, req);
     if (action === 'create') {
       if (!Object.hasOwn(sizes, data.size)) return [400, {error: 'Invalid course size.'}];
-      const {profile, account} = await roomMember(req);
+      const {profile, account} = await roomMember(req, data.size);
       const options = settings(data);
       const error = options.ranked && rankedError([account]);
       if (error) return error;
@@ -471,7 +481,8 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     if (!room) return [404, {error: 'Room not found.'}];
     room.lastActive = Date.now();
     if (action === 'join') {
-      const {profile, account} = await roomMember(req);
+      const {profile, account} = await roomMember(req, room.size);
+      if (account) profile.elo = sizeElo(account, room.size);
       if (room.ended || room.players.length !== 1) return [409, {error: 'This room is full or closed.'}];
       const error = room.ranked && rankedError([room.accounts[0], account]);
       if (error) return error;
@@ -553,6 +564,9 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       const handicapChanged = room.handicap !== options.handicap;
       if (seriesOver(room) || sizeChanged || Object.keys(options).some(key => options[key] !== room[key])) {
         room.size = data.size;
+        if (sizeChanged) room.profiles.forEach((profile, index) => {
+          profile.elo = sizeElo(room.accounts[index], room.size);
+        });
         Object.assign(room, options);
         if (sizeChanged || enemyChanged || handicapChanged) {
           Object.assign(room, freshTrack(room.size, room.enemy, null, room.handicap !== 'off'));
@@ -633,7 +647,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       if (ratingsEnabled) {
         try {
           const firstPlaces = await ratingsRequest('rpc/sprungwerk_solo_first_places', {p_account: identity.id});
-          return respond(res, 200, {firstPlaces});
+          return respond(res, 200, {firstPlaces, playerId: identity.id});
         } catch {
           // The SQL function may still need to be installed.
         }
@@ -643,15 +657,14 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     if (path === '/api/account-rating' && req.method === 'GET') {
       const identity = await verifiedIdentity(req);
       if (identity.error) return respond(res, identity.status, {error: identity.error});
-      const {elo} = await publicProfile(identity);
-      return respond(res, 200, {elo});
+      return respond(res, 200, {elos: await playerElos(identity.id), playerId: identity.id});
     }
     if (path === '/api/solo-leaderboard' && req.method === 'GET') {
       const map = parseMapId(url.searchParams.get('map') || '');
       if (!map) return respond(res, 400, {error: 'Invalid map ID.'});
       if (!ratingsEnabled) return respond(res, 503, {error: 'The leaderboard is not configured yet.'});
       try {
-        const players = await ratingsRequest('sprungwerk_solo_times?select=display_name,time_ms&map_id=eq.' +
+        const players = await ratingsRequest('sprungwerk_solo_times?select=account_id,display_name,time_ms&map_id=eq.' +
           mapId(map.size, map.seed) + '&order=time_ms.asc,account_id.asc&limit=10');
         return respond(res, 200, {players});
       } catch {
@@ -662,11 +675,39 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       if (!ratingsEnabled) return respond(res, 503, {error: 'The daily leaderboard is not configured yet.'});
       const day = dailyChallenge();
       try {
-        const players = await ratingsRequest('sprungwerk_daily_times?select=display_name,time_ms&day=eq.' +
+        const players = await ratingsRequest('sprungwerk_daily_times?select=account_id,display_name,time_ms&day=eq.' +
           day.id + '&order=time_ms.asc,account_id.asc&limit=100');
         return respond(res, 200, {day, players});
       } catch {
         return respond(res, 503, {error: 'The daily leaderboard is currently unavailable.'});
+      }
+    }
+    if (path === '/api/medal-leaderboard' && req.method === 'GET') {
+      try {
+        const players = await ratingsRequest('rpc/sprungwerk_medal_leaderboard', {});
+        return respond(res, 200, {players});
+      } catch {
+        return respond(res, 503, {error: 'The medal leaderboard is currently unavailable.'});
+      }
+    }
+    if (path === '/api/player-profile' && req.method === 'GET') {
+      const id = url.searchParams.get('id') || '';
+      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id)) {
+        return respond(res, 400, {error: 'Invalid player ID.'});
+      }
+      try {
+        const profile = await ratingsRequest('rpc/sprungwerk_public_player', {p_account: id});
+        if (profile) return respond(res, 200, profile);
+        if (req.headers.authorization) {
+          const identity = await verifiedIdentity(req);
+          if (identity.id === id) return respond(res, 200, {
+            display_name: identity.user_metadata?.display_name || 'Player', elos: {}, maps: [],
+            gold: 0, silver: 0, bronze: 0, daily_first_places: 0
+          });
+        }
+        return respond(res, 404, {error: 'Player not found.'});
+      } catch {
+        return respond(res, 503, {error: 'Profile unavailable.'});
       }
     }
     if (path === '/api/first-place-leaderboard' && req.method === 'GET') {
@@ -674,16 +715,32 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       if (!['solo', 'daily'].includes(mode)) return respond(res, 400, {error: 'Invalid leaderboard mode.'});
       if (!ratingsEnabled) return respond(res, 503, {error: 'The leaderboard is not configured yet.'});
       try {
-        const players = await ratingsRequest('rpc/sprungwerk_first_place_leaderboard', {p_mode: mode});
+        const players = await ratingsRequest('rpc/sprungwerk_public_first_places', {p_mode: mode});
         return respond(res, 200, {players});
       } catch {
         return respond(res, 503, {error: 'The first-place leaderboard is currently unavailable.'});
       }
     }
+    if (path === '/api/player-history' && req.method === 'GET') {
+      const id = url.searchParams.get('id') || '';
+      const size = url.searchParams.get('size');
+      if (!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(id) || !Object.hasOwn(sizes, size)) {
+        return respond(res, 400, {error: 'Invalid player or map size.'});
+      }
+      try {
+        const games = await ratingsRequest('rpc/sprungwerk_player_history', {p_account: id, p_size: size});
+        return respond(res, 200, {games});
+      } catch {
+        return respond(res, 503, {error: 'Rating history is unavailable.'});
+      }
+    }
     if (path === '/api/leaderboard' && req.method === 'GET') {
       if (!ratingsEnabled) return respond(res, 503, {error: 'The leaderboard is not configured yet.'});
       try {
-        const players = await ratingsRequest('sprungwerk_ratings?select=display_name,rating,games&order=rating.desc,display_name.asc&limit=100');
+        const size = url.searchParams.get('size') ?? 'extra';
+        if (!Object.hasOwn(sizes, size)) return respond(res, 400, {error: 'Invalid course size.'});
+        const players = await ratingsRequest('sprungwerk_size_ratings?select=account_id,display_name,rating,games&size=eq.' +
+          size + '&order=rating.desc,account_id.asc&limit=100');
         return respond(res, 200, {players});
       } catch {
         return respond(res, 503, {error: 'The leaderboard is currently unavailable.'});

@@ -13,9 +13,7 @@ function installVersus(game) {
   const quickControls = get('quick-controls');
   const quickButton = get('quick-search');
   const modeControls = get('versus-modes');
-  const rankedMode = get('versus-ranked-mode');
   const privateMode = get('versus-private-mode');
-  const casualMode = get('versus-casual-mode');
   let currentMode = null;
   let snapshot = null;
   let previousElo = null;
@@ -51,7 +49,7 @@ function installVersus(game) {
     rematch.textContent = data.rematch ? 'Waiting for rematch…' : data.opponentRematch ? 'Accept rematch' : 'Rematch';
     const rating = data.rating;
     get('versus-rating').textContent = !rating ? '' : rating.result
-      ? (rating.result.points > 0 ? '+' : '') + rating.result.points + ' Elo · New rating ' + rating.result.total
+      ? (rating.result.points > 0 ? '+' : '') + rating.result.points + ' Elo (' + sizeLabels[data.size] + ') · New rating ' + rating.result.total
       : !rating.enabled ? 'Elo is not configured yet.'
       : rating.failed ? 'Could not save your rating.' : 'Saving Elo…';
     get('result-search').hidden = !data.quick || !data.complete;
@@ -216,7 +214,7 @@ function installVersus(game) {
       if (data.ticket) {
         if (!ticket) timer = setInterval(() => request('quick-state', {ticket}), 500);
         ticket = data.ticket;
-        quickButton.textContent = 'Cancel search';
+        quickControls.hidden = false;
         get('versus-setup').hidden = true;
         message.textContent = 'Looking for an opponent…';
         return;
@@ -275,16 +273,11 @@ function installVersus(game) {
     currentMode = mode;
     get('versus-title').textContent = invited ? 'Join race' : 'VERSUS · LIVE RACE';
     modeControls.hidden = invited;
-    rankedMode.setAttribute('aria-pressed', String(mode === 'ranked'));
-    casualMode.setAttribute('aria-pressed', String(mode === 'casual'));
     privateMode.setAttribute('aria-pressed', String(mode === 'private'));
     get('versus-host-settings').hidden = invited;
     get('invite-account-controls').hidden = !invited;
     get('versus-setup').hidden = mode !== 'private';
-    quickControls.hidden = invited || (mode !== 'ranked' && mode !== 'casual');
-    quickButton.hidden = mode === 'ranked' && !window.sprungwerkAccount;
-    get('quick-unavailable').hidden = mode !== 'ranked' || Boolean(window.sprungwerkAccount);
-    quickButton.textContent = 'Find opponent';
+    quickControls.hidden = true;
     get('versus-create').hidden = false;
     get('versus-join').hidden = false;
     get('versus-score').hidden = true;
@@ -299,8 +292,7 @@ function installVersus(game) {
     get('versus-invite').replaceChildren();
     message.textContent = invited ? 'Invitation to room ' + inviteCode + '.'
       : mode === 'private' ? 'Create a room or enter a room code to join.'
-      : mode === 'casual' ? 'Play a random opponent. No account is needed.'
-      : mode === 'ranked' ? 'Race on an extra-large course with a random red piece.' : '';
+      : '';
     game.enter();
   }
 
@@ -359,17 +351,13 @@ function installVersus(game) {
     handicap: get('versus-handicap').value,
     extraHost: Number(get('versus-extra-host').value), extraGuest: Number(get('versus-extra-guest').value)
   });
-  async function findOpponent() {
-    if (ticket) {
-      stop();
-      open(currentMode);
-      return;
-    }
-    if (currentMode === 'casual') {
-      await request('quick-guest', {});
+  async function findOpponent(mode, size) {
+    if (mode === 'casual') {
+      await request('quick-guest', {size});
       return;
     }
     const attempt = generation;
+    await window.sprungwerkAccountReady;
     const token = await window.sprungwerkAccount?.accessToken();
     if (attempt !== generation || panel.hidden) return;
     if (!token) {
@@ -377,31 +365,31 @@ function installVersus(game) {
       message.textContent = 'Log in to find a ranked opponent.';
       return;
     }
-    await request('quick-search', {}, token);
+    await request('quick-search', {size}, token);
   }
 
-  window.addEventListener('sprungwerk-account-ready', () => {
-    quickButton.hidden = false;
-    get('quick-unavailable').hidden = true;
-  });
-  rankedMode.addEventListener('click', () => {
-    stop();
-    open('ranked');
-  });
-  casualMode.addEventListener('click', () => {
-    stop();
-    open('casual');
-  });
+  for (const button of modeControls.querySelectorAll('[data-match-mode]')) {
+    button.addEventListener('click', () => {
+      const {matchMode, size} = button.dataset;
+      stop();
+      open(matchMode);
+      void findOpponent(matchMode, size);
+    });
+  }
   privateMode.addEventListener('click', () => {
     stop();
     open('private');
   });
-  quickButton.addEventListener('click', findOpponent);
+  quickButton.addEventListener('click', () => {
+    stop();
+    open(null);
+  });
   get('result-search').addEventListener('click', () => {
     const mode = snapshot?.casual ? 'casual' : 'ranked';
+    const size = snapshot?.size;
     stop();
     open(mode);
-    findOpponent();
+    if (size) void findOpponent(mode, size);
   });
   async function privateRequest(action, data) {
     const attempt = generation;
@@ -443,6 +431,8 @@ function installVersus(game) {
     if (session) navigator.sendBeacon('/api/versus', JSON.stringify({action: 'leave', ...session}));
   });
 
+  const leaderboardSize = get('leaderboard-size');
+  leaderboardSize.addEventListener('change', () => void showLeaderboard('elo'));
   let leaderboardRequest = 0;
   const leaderboardModes = get('leaderboard-modes');
   get('leaderboard-open').addEventListener('click', () => {
@@ -461,29 +451,36 @@ function installVersus(game) {
     const table = get('leaderboard-table');
     const rows = get('leaderboard-players');
     const elo = mode === 'elo';
+    const medals = mode === 'medals';
+    get('leaderboard-size-label').hidden = !elo;
     for (const button of leaderboardModes.querySelectorAll('button')) {
       button.setAttribute('aria-pressed', String(button.dataset.board === mode));
     }
-    get('leaderboard-value').textContent = elo ? 'Elo' : 'First places';
-    get('leaderboard-games').hidden = !elo;
+    get('leaderboard-value').textContent = elo ? 'Elo' : medals ? 'Gold' : 'First places';
+    get('leaderboard-games').textContent = elo ? 'Games' : 'Silver';
+    get('leaderboard-games').hidden = !(elo || medals);
+    get('leaderboard-bronze').hidden = !medals;
     rows.replaceChildren();
     table.hidden = true;
     info.textContent = 'Loading leaderboard…';
     try {
-      const endpoint = elo ? '/api/leaderboard' : '/api/first-place-leaderboard?mode=' + mode;
+      const endpoint = elo ? '/api/leaderboard?size=' + leaderboardSize.value : medals ? '/api/medal-leaderboard' : '/api/first-place-leaderboard?mode=' + mode;
       const response = await fetch(endpoint, {signal: AbortSignal.timeout(6000)});
       const data = await response.json();
       if (attempt !== leaderboardRequest) return;
       if (!response.ok) throw new Error(data.error);
       for (const [index, player] of data.players.entries()) {
         const row = rows.insertRow();
-        const values = elo ? [player.rating, player.games] : [player.first_places];
-        for (const value of [index + 1, player.display_name, ...values]) row.insertCell().textContent = value;
+        const values = elo ? [player.rating, player.games] : medals
+          ? [player.gold, player.silver, player.bronze] : [player.first_places];
+        row.insertCell().textContent = index + 1;
+        row.insertCell().append(playerNameControl(player));
+        for (const value of values) row.insertCell().textContent = value;
       }
       table.hidden = !data.players.length;
-      info.textContent = data.players.length ? (elo ? '' : mode === 'solo'
+      info.textContent = data.players.length ? (elo ? '' : medals ? 'Online medals from Solo maps and Daily races.' : mode === 'solo'
         ? 'Current first places across Solo maps.' : 'First places across Daily races, including today.')
-        : elo ? 'No ranked matches yet.' : 'No first places yet.';
+        : elo ? 'No ranked matches yet.' : medals ? 'No online medals yet.' : 'No first places yet.';
     } catch (error) {
       if (attempt === leaderboardRequest) info.textContent = error.message || 'The leaderboard is currently unavailable.';
     }
@@ -505,4 +502,132 @@ function installVersus(game) {
     invited,
     move: (cell, focus) => request('move', {cell, round: snapshot.round, moves: snapshot.player.moves, hits: snapshot.player.hits, attempt: snapshot.player.attempt, focus})
   };
+}
+
+function playerNameControl(player) {
+  if (!player.account_id) return document.createTextNode(player.display_name);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'player-link';
+  button.textContent = player.display_name;
+  button.addEventListener('click', () => void openPlayerProfile(player.account_id));
+  return button;
+}
+
+const sizeLabels = {small: 'Small', medium: 'Medium', large: 'Large', extra: 'Very large'};
+function renderSizeRatings(target, elos) {
+  target.replaceChildren();
+  for (const [size, label] of Object.entries(sizeLabels)) {
+    const item = document.createElement('div');
+    const heading = document.createElement('dt');
+    const value = document.createElement('dd');
+    heading.textContent = label;
+    const rating = elos?.[size];
+    value.textContent = (rating?.elo ?? 1000) + ' Elo · ' + (rating?.games ?? 0) + ' games';
+    item.append(heading, value);
+    target.append(item);
+  }
+}
+
+let playerProfileRequest = 0;
+async function openPlayerProfile(id, token) {
+  const request = ++playerProfileRequest;
+  const dialog = document.getElementById('player-dialog');
+  const title = document.getElementById('player-title');
+  const status = document.getElementById('player-status');
+  const stats = document.getElementById('player-stats');
+  const mapsTitle = document.getElementById('player-maps-title');
+  const maps = document.getElementById('player-maps');
+  const history = document.getElementById('player-history');
+  const historySize = document.getElementById('player-history-size');
+  history.open = false;
+  history.hidden = true;
+  title.textContent = 'Player profile';
+  status.textContent = 'Loading profile…';
+  stats.replaceChildren();
+  maps.replaceChildren();
+  mapsTitle.hidden = true;
+  if (!dialog.open) dialog.showModal();
+  try {
+    const response = await fetch('/api/player-profile?id=' + encodeURIComponent(id), {
+      headers: token ? {Authorization: 'Bearer ' + token} : {},
+      signal: AbortSignal.timeout(6000)
+    });
+    const profile = await response.json();
+    if (request !== playerProfileRequest) return;
+    if (!response.ok) throw new Error(profile.error);
+    title.textContent = profile.display_name;
+    status.textContent = '';
+    const ratings = document.createElement('dl');
+    ratings.className = 'player-ratings';
+    renderSizeRatings(ratings, profile.elos);
+    stats.append(ratings);
+    history.hidden = false;
+    history.ontoggle = () => { if (history.open) void loadRatingHistory(id, historySize.value, request); };
+    historySize.onchange = () => void loadRatingHistory(id, historySize.value, request);
+    for (const label of [
+      'Online medals · ' + profile.gold + ' Gold · ' + profile.silver + ' Silver · ' + profile.bronze + ' Bronze',
+      'Daily first places · ' + profile.daily_first_places
+    ].filter(Boolean)) {
+      const line = document.createElement('p');
+      line.textContent = label;
+      stats.append(line);
+    }
+    mapsTitle.hidden = false;
+    mapsTitle.textContent = 'Solo maps at #1 (' + profile.maps.length + ')';
+    for (const id of profile.maps) {
+      const row = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = '?map=' + encodeURIComponent(id);
+      link.textContent = id;
+      row.append(link);
+      maps.append(row);
+    }
+  } catch (error) {
+    if (request === playerProfileRequest) status.textContent = error.message || 'Profile unavailable.';
+  }
+}
+
+let historyRequest = 0;
+async function loadRatingHistory(id, size, profileRequest) {
+  const request = ++historyRequest;
+  const status = document.getElementById('player-history-status');
+  const list = document.getElementById('player-history-games');
+  const chart = document.getElementById('player-history-chart');
+  status.textContent = 'Loading history…';
+  list.replaceChildren();
+  chart.hidden = true;
+  try {
+    const response = await fetch('/api/player-history?id=' + encodeURIComponent(id) + '&size=' + size, {
+      signal: AbortSignal.timeout(6000)
+    });
+    const data = await response.json();
+    if (request !== historyRequest || profileRequest !== playerProfileRequest) return;
+    if (!response.ok) throw new Error(data.error);
+    status.textContent = data.games.length ? 'Most recent ranked games' : 'No ranked games for this size yet.';
+    for (const game of data.games) {
+      const line = document.createElement('li');
+      line.textContent = new Date(game.played_at).toLocaleString() + ' · ' + (game.won ? 'Win' : 'Loss') + ' · ' + game.elo + ' Elo';
+      list.append(line);
+    }
+    const points = data.games.map(game => game.elo).reverse();
+    if (points.length < 2) return;
+    chart.hidden = false;
+    const ctx = chart.getContext('2d');
+    const min = Math.min(...points);
+    const span = Math.max(1, Math.max(...points) - min);
+    ctx.clearRect(0, 0, chart.width, chart.height);
+    ctx.strokeStyle = '#d6eca4';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    points.forEach((value, index) => {
+      const x = 6 + index * (chart.width - 12) / (points.length - 1);
+      const y = chart.height - 6 - (value - min) * (chart.height - 12) / span;
+      if (index === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+  } catch (error) {
+    if (request === historyRequest && profileRequest === playerProfileRequest) status.textContent = error.message;
+  }
 }
