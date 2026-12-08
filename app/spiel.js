@@ -520,13 +520,15 @@ if (typeof document !== 'undefined') {
     if (race.setup) text += race.host ? 'Editing room settings.' : 'The host is editing room settings.';
     else if (!race.opponent) text += 'Waiting for the other player.';
     else if (race.quick && race.start === null) text += 'Opponent found. Getting ready…';
-    else if (race.start === null) text += race.host ? 'Both players are ready.' : 'Waiting for the host to start.';
+    else if (race.start === null) text = '';
     else if (!ready) text += 'Get ready';
     else if (result) {
       if (!race.complete && race.player.finishedAt === null && !race.player.gaveUp) {
         text = hitAtMove === race.player.moves ? 'Opponent finished · Back to start!' : 'Opponent finished. Keep going!';
       } else if (!get('versus-result').open) {
         text = race.player.gaveUp ? 'You forfeited.' : race.opponent.gaveUp ? 'Your opponent forfeited.' : result;
+        const gap = versusTimeGap(race);
+        if (gap) text += ' · ' + gap;
       }
     }
     if (ready && !result && hitAtMove === race.player.moves && !race.player.gaveUp && !race.ended) text += ' · A red piece caught you!';

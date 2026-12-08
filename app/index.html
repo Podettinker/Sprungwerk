@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.12.6">
-<script src="qrcode.js?v=3.12.6" defer></script>
-<script src="supabase.js?v=3.12.6" defer></script>
-<script src="account.js?v=3.12.6" defer></script>
-<script src="versus.js?v=3.12.6" defer></script>
-<script src="spiel.js?v=3.12.6" defer></script>
+<link rel="stylesheet" href="style.css?v=3.13.0">
+<script src="qrcode.js?v=3.13.0" defer></script>
+<script src="supabase.js?v=3.13.0" defer></script>
+<script src="account.js?v=3.13.0" defer></script>
+<script src="versus.js?v=3.13.0" defer></script>
+<script src="spiel.js?v=3.13.0" defer></script>
 </head>
 <body>
 <header class="top">
@@ -160,8 +160,11 @@
     <p id="versus-action-error" role="status" hidden></p>
     <div id="versus-invite"></div>
     <div class="versus-actions">
-      <button id="versus-start" class="secondary" hidden>Start race</button>
-      <button id="versus-new-map" class="secondary" hidden>Rematch · new course</button>
+      <button id="versus-start" class="secondary" aria-pressed="false" hidden>Ready</button>
+      <label id="versus-next-course" hidden>Course
+        <select id="versus-new-map"><option value="same">Same course</option><option value="new">New course</option></select>
+      </label>
+      <span id="versus-ready-status" role="status" hidden></span>
       <button id="versus-room-setup" class="secondary" hidden>Room settings</button>
       <button id="versus-leave" class="secondary" hidden>Leave</button>
       <button id="versus-restart" class="secondary" hidden>Back to start</button>

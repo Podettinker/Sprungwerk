@@ -37,7 +37,7 @@ function installVersus(game) {
     const won = data.winner === data.player.id;
     get('versus-result-title').textContent = won ? 'You won!' : data.player.gaveUp ? 'You forfeited' : 'Your opponent won';
     const jumps = data.player.finishedAt === null ? '' : data.player.moves + (data.player.moves === 1 ? ' jump' : ' jumps');
-    get('versus-result-text').textContent = [jumps, data.complete ? '' : 'Your opponent can still finish.']
+    get('versus-result-text').textContent = [jumps, versusTimeGap(data), data.complete ? '' : 'Your opponent can still finish.']
       .filter(Boolean).join(' · ');
     result.classList.toggle('winner', won);
     const rematch = get('result-rematch');
@@ -182,14 +182,20 @@ function installVersus(game) {
       updateHandicapFields();
     }
     const start = get('versus-start');
-    const between = !data.quick && data.host && !data.ended && !data.departed && !ratingPending(data) && !data.setup && (data.start === null || data.complete);
-    get('versus-room-setup').hidden = !between;
-    start.hidden = !between || !data.opponent || data.seriesOver;
-    start.textContent = data.start === null ? 'Start race'
-      : 'Next race · same course';
-    const newMap = get('versus-new-map');
-    newMap.hidden = start.hidden || data.start === null;
-    newMap.textContent = 'Next race · new course';
+    const between = !data.quick && !data.ended && !data.departed && !ratingPending(data) &&
+      !data.setup && (data.start === null || data.complete);
+    get('versus-room-setup').hidden = !(between && data.host);
+    start.hidden = !between || !data.opponent;
+    start.setAttribute('aria-pressed', String(data.privateReady));
+    start.textContent = data.privateReady ? 'Cancel ready' : data.seriesOver ? 'Rematch' : 'Ready';
+    get('versus-next-course').hidden = start.hidden || !data.host || data.start === null;
+    get('versus-new-map').value = data.privateNextMap ? 'new' : 'same';
+    const readiness = get('versus-ready-status');
+    readiness.hidden = start.hidden;
+    readiness.textContent = start.hidden ? '' :
+      (data.privateReady ? 'You: ready' : 'You: not ready') + ' · ' + (data.opponent?.name || 'Opponent') +
+      (data.opponentReady ? ': ready' : ': not ready') +
+      (!data.host && data.start !== null ? (data.privateNextMap ? ' · New course' : ' · Same course') : '');
     if (change) showInvites(data);
     game.state(data, data.now + (performance.now() - sentAt) / 2 - performance.now(), focus);
     if (change) updateResult(data);
@@ -295,7 +301,8 @@ function installVersus(game) {
     get('versus-clock').hidden = true;
     for (const id of ['versus-room-setup', 'versus-save-setup', 'versus-cancel-setup', 'versus-setup-note']) get(id).hidden = true;
     get('versus-start').hidden = true;
-    get('versus-new-map').hidden = true;
+    get('versus-next-course').hidden = true;
+    get('versus-ready-status').hidden = true;
     get('versus-give-up').hidden = true;
     get('versus-restart').hidden = true;
     get('versus-action-error').hidden = true;
@@ -426,8 +433,12 @@ function installVersus(game) {
     event.preventDefault();
     privateRequest('join', {code: invited ? inviteCode : get('versus-code').value.trim().toUpperCase()});
   });
-  get('versus-start').addEventListener('click', () => request('start'));
-  get('versus-new-map').addEventListener('click', () => request('start', {newMap: true}));
+  get('versus-start').addEventListener('click', () => {
+    if (snapshot) void request('private-ready', {round: snapshot.round, ready: !snapshot.privateReady});
+  });
+  get('versus-new-map').addEventListener('change', event => {
+    if (snapshot) void request('private-map', {round: snapshot.round, newMap: event.currentTarget.value === 'new'});
+  });
   get('result-rematch').addEventListener('click', () => request('quick-rematch', {round: snapshot.round}));
   get('versus-restart').addEventListener('click', () => {
     if (snapshot) request('restart-run', {round: snapshot.round, attempt: snapshot.player.attempt});
@@ -511,6 +522,16 @@ function installVersus(game) {
     invited,
     move: (cell, focus) => request('move', {cell, round: snapshot.round, moves: snapshot.player.moves, hits: snapshot.player.hits, attempt: snapshot.player.attempt, focus})
   };
+}
+
+function versusTimeGap(data) {
+  const own = data.player.finishedAt;
+  const other = data.opponent?.finishedAt;
+  if (!Number.isFinite(own) || !Number.isFinite(other)) return '';
+  const gap = Math.abs(own - other);
+  if (!gap) return 'Same finish time';
+  if (gap < 10) return 'Time gap: less than 0.01 s';
+  return 'Time gap: ' + (gap / 1000).toFixed(2) + ' s';
 }
 
 function playerNameControl(player) {
@@ -905,7 +926,7 @@ function installRatingHistory(id, sizePicker, profileRequest) {
         const button = document.createElement('button');
         button.type = 'button';
         button.className = 'secondary';
-        button.textContent = 'Invite';
+        button.textContent = 'Send invitation';
         button.addEventListener('click', () => void sendInvitation(hostRoom, friend, button));
         row.append(button);
         list.append(row);
@@ -991,6 +1012,7 @@ function installRatingHistory(id, sizePicker, profileRequest) {
 
   async function sendInvitation(room, friend, button) {
     button.disabled = true;
+    button.textContent = 'Sending…';
     try {
       const token = await window.sprungwerkAccount?.accessToken();
       await socialRequest('/api/versus', token, {action: 'invite-friend', code: room.code, token: room.token, player: friend.player_id});
@@ -998,6 +1020,7 @@ function installRatingHistory(id, sizePicker, profileRequest) {
       button.textContent = 'Sent';
     } catch (error) {
       status.textContent = error.message;
+      button.textContent = 'Send invitation';
       button.disabled = false;
     }
   }

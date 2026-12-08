@@ -328,6 +328,9 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       scores: room.scores, target: room.target, seriesOver: seriesOver(room), enemy: room.enemy,
       piece: room.piece, enemyCell: enemyCell(room, now), setup: room.setup, stopAt: room.stopAt,
       departed: Boolean(room.departed),
+      privateReady: room.privateReady.has(player.id),
+      opponentReady: room.privateReady.has(1 - player.id),
+      privateNextMap: room.privateNextMap,
       rematch: room.quick?.rematch.has(player.id) || false,
       opponentRematch: room.quick?.rematch.has(1 - player.id) || false,
       rating: isRated(room) ? {enabled: ratingsEnabled, failed: Boolean(room.ratingMatch.failed),
@@ -351,7 +354,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     do { code = randomBytes(3).toString('hex').toUpperCase(); } while (rooms.has(code));
     const track = freshTrack(size, options.enemy, null, Boolean(options.handicap && options.handicap !== 'off'));
     const host = freshPlayer(randomBytes(24).toString('hex'), 0, track.course);
-    const room = {code, size, ...options, ...track, scores: [0, 0], setup: false,
+    const room = {code, size, ...options, ...track, scores: [0, 0], setup: false, privateReady: new Set(), privateNextMap: false,
       accounts: [null, null], ratingMatch: newRatingMatch(), players: [host], profiles: [{name: 'Guest', elo: null}, {name: 'Guest', elo: null}], lastActive: Date.now(), round: 0, revision: 0, start: null,
       winner: null, ended: false, patrolTick: -1, stopAt: null, piece: null, patrol: [], extraTracks: [[], []], extraTick: -1};
     rooms.set(code, room);
@@ -638,9 +641,12 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
         return [200, view(room, room.players[player.id])];
       }
     }
-    const canConfigure = !room.quick && !room.ended && !room.departed && !ratingPending(room) && player.id === 0 && (room.start === null || complete(room));
+    const canPrepare = !room.quick && !room.ended && !room.departed && !ratingPending(room) &&
+      (room.start === null || complete(room));
+    const canConfigure = canPrepare && player.id === 0;
     if (canConfigure && action === 'setup') {
       room.setup = true;
+      room.privateReady.clear();
       room.revision++;
     }
     if (canConfigure && action === 'cancel-setup') {
@@ -666,6 +672,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
         room.extraTracks = [[], []];
         room.extraTick = -1;
         room.scores = [0, 0];
+        room.privateNextMap = false;
         room.start = null;
         room.winner = null;
         room.stopAt = null;
@@ -675,12 +682,34 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       room.revision++;
       return [200, view(room, room.players[0])];
     }
-    if (canConfigure && action === 'start' && !room.setup && !seriesOver(room) && room.players.length === 2) {
+    const canReady = canPrepare && !room.setup && room.players.length === 2 && data.round === room.round;
+    if (canReady && player.id === 0 && action === 'private-map' && room.start !== null) {
+      const next = data.newMap === true;
+      if (next !== room.privateNextMap) {
+        room.privateNextMap = next;
+        room.privateReady.clear();
+        room.revision++;
+      }
+    }
+    if (canReady && action === 'private-ready' && typeof data.ready === 'boolean') {
+      if (!data.ready) {
+        if (room.privateReady.delete(player.id)) room.revision++;
+        return [200, view(room, player)];
+      }
       const counts = handicapCounts(room);
       if (!counts) return [409, {error: 'Elo handicap requires both players to log in and have an available rating.'}];
-      if (room.start !== null && data.newMap === true) {
+      if (!room.privateReady.has(player.id)) {
+        room.privateReady.add(player.id);
+        room.revision++;
+      }
+      if (room.privateReady.size < 2) return [200, view(room, player)];
+
+      if (room.start !== null && room.privateNextMap) {
         Object.assign(room, freshTrack(room.size, room.enemy, boardId(room.course), room.handicap !== 'off'));
       }
+      if (seriesOver(room)) room.scores = [0, 0];
+      room.privateReady.clear();
+      room.privateNextMap = false;
       room.ratingMatch = newRatingMatch();
       buildHandicap(room, counts);
       const choices = pieces.filter(piece => piece !== room.piece);
@@ -694,7 +723,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       room.patrolTick = -1;
       room.winner = null;
       room.stopAt = null;
-      return [200, view(room, room.players[0])];
+      return [200, view(room, room.players[player.id])];
     }
     const active = !room.ended && !complete(room) && room.start !== null && now >= room.start &&
       !done(player) && data.round === room.round;
