@@ -60,6 +60,51 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   }
 
   const rooms = new Map();
+  const invitations = new Map();
+
+  function openInvitations(accountId) {
+    const active = [];
+    for (const [key, invitation] of invitations) {
+      const room = rooms.get(invitation.code);
+      if (Date.now() >= invitation.expires || !room || room.ended || room.players.length !== 1) {
+        invitations.delete(key);
+      } else if (invitation.recipient === accountId) {
+        active.push({code: invitation.code, name: invitation.name});
+      }
+    }
+    return active;
+  }
+
+  async function handleInvitation(data, req) {
+    if (typeof data.code !== 'string' || !/^[0-9A-F]{6}$/.test(data.code)) return [400, {error: 'Invalid room code.'}];
+    const identity = await verifiedIdentity(req);
+    if (identity.error) return [identity.status, {error: identity.error}];
+    if (data.action === 'invite-dismiss') {
+      invitations.delete(identity.id + ':' + data.code);
+      return [200, {ok: true}];
+    }
+
+    const room = rooms.get(data.code);
+    const canInvite = () => room && !room.quick && !room.ended && room.players.length === 1 &&
+      room.players[0].token === data.token && room.accounts[0]?.id === identity.id;
+    if (!canInvite()) return [403, {error: 'Only the host can invite friends to an open private room.'}];
+    if (typeof data.player !== 'string' || !uuidPattern.test(data.player)) return [400, {error: 'Invalid player ID.'}];
+    try {
+      const friends = await ratingsRequest('rpc/sprungwerk_friend_list', {p_account: identity.id});
+      if (!friends.some(friend => friend.state === 'friend' && friend.player_id === data.player)) {
+        return [403, {error: 'You can only invite confirmed friends.'}];
+      }
+      if (!canInvite() || rooms.get(data.code) !== room) return [409, {error: 'This room is no longer open.'}];
+      openInvitations(data.player);
+      const key = data.player + ':' + room.code;
+      if (invitations.size >= 3000 && !invitations.has(key)) return [503, {error: 'Too many active invitations.'}];
+      invitations.set(key, {code: room.code, recipient: data.player, name: room.accounts[0].name, expires: Date.now() + 300_000});
+      return [200, {ok: true}];
+    } catch {
+      return [503, {error: 'Could not invite your friend.'}];
+    }
+  }
+
   const searches = new Map();
   const dailyRuns = new Map();
   const soloRuns = new Map();
@@ -502,6 +547,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const {action, code, token} = data;
     if (action === 'presence') return handlePresence(data, req);
     if (action === 'friend') return friendRequest(data, req);
+    if (action === 'invite-friend' || action === 'invite-dismiss') return handleInvitation(data, req);
     if (['daily-start', 'daily-finish', 'solo-start', 'solo-finish'].includes(action)) return handleTimedRun(data, req);
     if (['quick-search', 'quick-guest', 'quick-state', 'quick-cancel'].includes(action)) return handleSearch(data, req);
     if (action === 'create') {
@@ -695,7 +741,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
         const online = activePresence();
         const friends = (await ratingsRequest('rpc/sprungwerk_friend_list', {p_account: identity.id}))
           .map(friend => ({...friend, online: friend.state === 'friend' && online.has(friend.player_id)}));
-        return respond(res, 200, {friends, playerId: identity.id});
+        return respond(res, 200, {friends, invitations: openInvitations(identity.id), playerId: identity.id});
       } catch {
         return respond(res, 503, {error: 'Friends are currently unavailable.'});
       }

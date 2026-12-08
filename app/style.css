@@ -19,7 +19,7 @@ h1 { font-family: Georgia, serif; font-weight: normal; font-size: clamp(2.8rem, 
 .layout { display: grid; grid-template-columns: minmax(0, 1fr) 280px; gap: 16px; }
 .arena, .panel { border: 1px solid var(--line); border-radius: 17px; }
 .arena { background: radial-gradient(ellipse at center, #303f2a, #1d281f 73%); min-width: 0; }
-.arena-head, .legend { display: flex; align-items:center; justify-content: space-between; padding: 16px 21px; gap: 12px; }
+.arena-head { display: flex; align-items:center; justify-content: space-between; padding: 16px 21px; gap: 12px; }
 .arena-head h2 { font-size: .96rem; margin: 0; }
 #level { color: var(--muted); font-size: .78rem; }
 .arena-head { flex-wrap: wrap; }
@@ -46,21 +46,14 @@ h1 { font-family: Georgia, serif; font-weight: normal; font-size: clamp(2.8rem, 
 .tile.possible { border-color: var(--lime); background: #637a45; cursor: pointer; }
 .tile.pawn { color: #ffceaa; font-family: "Segoe UI Symbol", "DejaVu Sans", sans-serif; font-size: clamp(12px, calc(67cqw / var(--columns)), 38px); line-height: .8; }
 .tile.locked { border-style: dashed; }
-.pawn-key { color: #ffceaa; font-family: "Segoe UI Symbol", "DejaVu Sans", sans-serif; font-size: 15px; line-height: 1; }
 .tile.fragile { background: repeating-linear-gradient(135deg, #51405f 0 7px, #604b70 7px 14px); border-color: #c2a4dd; color: #f0d8ff; font-weight: 750; }
 .tile.fragile.possible { border-color: var(--lime); }
-.legend .fragile { color: #c2a4dd; background: #604b70; }
-.legend [hidden] { display: none; }
 #hints-toggle { display: flex; width: 100%; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 #hints-state { color: var(--lime); }
 .tile.possible.goal { background: #81612d; }
 .tile.possible:hover, .tile.possible:focus-visible { background: var(--lime); color: var(--bg); }
 .tile.current { z-index: 1; background: var(--lime); color: #23351c; border-color: #f3ffc8; box-shadow: 0 5px #718e4a, 0 6px 21px #ceef8180; }
 .piece { font-family: "Segoe UI Symbol", "DejaVu Sans", sans-serif; font-size: clamp(12px, calc(70cqw / var(--columns)), 43px); line-height: .8; }
-.legend { justify-content:center; flex-wrap:wrap; color:var(--muted); font-size:.75rem; gap: 8px 19px; }
-.legend span { display:flex; align-items:center; gap: 7px; }
-.legend i { width: 9px; height: 9px; border: 1px solid; border-radius: 3px; }
-.legend .start { color:#9cba93; }.legend .possible { color:var(--lime); }.legend .goal { color:var(--gold); }
 aside { display:grid; align-content:start; gap: 12px; }
 .panel { background:var(--panel); padding: 16px 18px; }
 .panel h2 { margin: 0 0 10px; color: var(--muted); font-size:.72rem; letter-spacing:.13em; }
@@ -119,7 +112,6 @@ footer { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 #versus-invite a { display: block; overflow-wrap: anywhere; margin-bottom: 6px; }
 .versus-actions[hidden], .layout[hidden], .versus[hidden], footer [hidden] { display: none; }
 .opponent-marker { background: #532645dc; color: #ffcaef; border-color: #ff9fdb; box-shadow: 0 0 8px #f381c299; }
-.legend .opponent { color: #ff9fdb; background: #532645; }
 
 #daily-toggle[hidden], #restart[hidden], .panel[hidden], #best[hidden] { display: none; }
 
@@ -149,11 +141,11 @@ footer { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; }
 .versus-live .top { min-height: 0; padding-block: 4px; }
 .versus-live .intro, .versus-live main > footer, .versus-live #status,
-.versus-live #game-layout > aside, .versus-live .arena-head, .versus-live .legend { display: none; }
+.versus-live #game-layout > aside, .versus-live .arena-head { display: none; }
 .versus-live main { width: min(1120px, 98vw); padding: 5px 0; min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr); gap: 5px; }
 .versus-live #versus { position: static; margin: 0; padding: 6px 10px; }
 .versus-live #versus h2 { display: none; }
-.versus-live #versus-message { margin: 2px 0; font-size: .83rem; }
+.versus-live #versus-message { margin: 2px 0; min-height: 1.35em; line-height: 1.35; font-size: .83rem; }
 .versus-live .versus-actions .secondary { min-height: 0; padding-block: 4px; }
 .versus-live #game-layout { display: block; min-height: 0; }
 .versus-live .arena { height: 100%; }
@@ -198,7 +190,7 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 .account-head h2 { margin: 0; font-size: 1.4rem; }
 .account-form { display: grid; gap: 8px; }
 .account-form p { margin: 0 0 4px; color: var(--muted); }
-.account-form input { width: 100%; padding: 8px; border: 1px solid #75946a; border-radius: 6px; background: #121b14; color: var(--ink); font: inherit; }
+.account-form input:not([type="checkbox"]) { width: 100%; padding: 8px; border: 1px solid #75946a; border-radius: 6px; background: #121b14; color: var(--ink); font: inherit; }
 .account-form button { justify-self: start; }
 #account-status { color: var(--lime); }
 #account-status:empty { display: none; }
@@ -214,7 +206,6 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 .pawn-glyph { display: inline-block; position: relative; width: clamp(10px, calc(48cqw / var(--columns)), 25px); aspect-ratio: 1; color: #ffd1a0; }
 .pawn-glyph::before { content: ''; position: absolute; inset: 3% 30% 54%; border-radius: 50%; background: currentColor; }
 .pawn-glyph::after { content: ''; position: absolute; inset: 43% 8% 2%; background: currentColor; clip-path: polygon(20% 0,80% 0,80% 18%,60% 19%,71% 64%,89% 73%,89% 86%,100% 86%,100% 100%,0 100%,0 86%,11% 86%,11% 73%,29% 64%,40% 19%,20% 18%); }
-.pawn-key { width: 14px; }
 #account-security { margin-block: 14px; }
 #account-security summary { cursor: pointer; }
 #account-security form { margin-top: 12px; }
@@ -266,7 +257,7 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 
 .solo-live .intro { display: none; }
 .solo-live main { padding-top: 8px; }
-.solo-live .arena-head, .solo-live .legend { padding: 6px 10px; }
+.solo-live .arena-head { padding: 6px 10px; }
 .solo-live .board { width: min(96%, calc(max(245px, 100dvh - 220px) * var(--columns) / var(--rows)), 600px); }
 #daily-status, #run-result-daily { color: var(--lime); }
 .course-controls:has(#size[hidden]) label { display: none; }
@@ -282,7 +273,6 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
   .solo-live .course-controls { gap: 5px; }
   .solo-live .course-controls .secondary, .solo-live .clock .secondary { padding: 5px 8px; }
 
-  .solo-live .board { width: min(96%, calc(max(210px, 100dvh - 285px) * var(--columns) / var(--rows))); }
 }
 
 #solo-map-form { margin-top: 12px; }
@@ -364,7 +354,7 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #versus-result[open] { position: static; width: auto; margin: 6px 0 0; padding: 6px 9px; box-shadow: none; }
 #versus #versus-result h2 { display: block; font-size: .98rem; letter-spacing: 0; }
 #versus #versus-result p { margin: 3px 0; font-size: .8rem; }
-#versus #versus-result p:empty, #versus-message:empty { display: none; }
+#versus #versus-result p:empty, body:not(.versus-live) #versus-message:empty { display: none; }
 #versus #versus-result .versus-actions { gap: 5px; }
 #rematch-status, #online-count { color: var(--muted); font-size: .8rem; }
 #versus-private-mode[aria-expanded="true"] { border-color: var(--lime); }
@@ -376,3 +366,32 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #friends-list { list-style: none; padding: 0; }
 #friends-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .versus-live :is(#online-count, #friends-open), .invited :is(#online-count, #friends-open) { display: none; }
+
+@media (max-width: 760px) and (orientation: portrait) {
+  :is(.solo-live, .versus-live) main { width: 100%; }
+  :is(.solo-live, .versus-live) .arena { border-inline: 0; border-radius: 0; }
+  :is(.solo-live, .versus-live) .board-frame { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+  :is(.solo-live, .versus-live) .board { width: 100%; max-width: none; }
+  .solo-live :is(.clock, #medal-panel, #ghost-panel, .help) { margin-inline: 8px; }
+  body.versus-live { display: block; height: auto; overflow: visible; }
+  .versus-live main { display: block; }
+  .versus-live #versus { margin: 0 8px 5px; }
+  .versus-live .arena, .versus-live .board-frame { height: auto; }
+  .versus-live .board-frame { display: block; container-type: normal; }
+}
+
+#player-history-chart-status:empty { display: none; }
+#player-history-legend { list-style: none; padding: 0; margin: 4px 0 10px; }
+#player-history-legend:not([hidden]) { display: flex; flex-wrap: wrap; gap: 5px 12px; }
+#player-history-legend li { display: flex; align-items: center; gap: 5px; font-size: .79rem; }
+#player-history-legend i { width: 16px; border-top: 2px solid; }
+
+.account-form .account-checkbox { display: flex; align-items: center; gap: 8px; }
+.account-checkbox input { flex: 0 0 auto; margin: 0; }
+
+#friends-open.has-notices { border-color: var(--lime); color: var(--lime); }
+#friends-invites { list-style: none; padding: 0; }
+#friends-invites li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+#friends-invites a { text-decoration: none; }
+#versus-invite > button:first-child { margin-top: 6px; }
+#versus-series { font-size: .82rem; color: var(--muted); }

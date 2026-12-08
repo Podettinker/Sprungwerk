@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.11.0">
-<script src="qrcode.js?v=3.11.0" defer></script>
-<script src="supabase.js?v=3.11.0" defer></script>
-<script src="account.js?v=3.11.0" defer></script>
-<script src="versus.js?v=3.11.0" defer></script>
-<script src="spiel.js?v=3.11.0" defer></script>
+<link rel="stylesheet" href="style.css?v=3.12.1">
+<script src="qrcode.js?v=3.12.1" defer></script>
+<script src="supabase.js?v=3.12.1" defer></script>
+<script src="account.js?v=3.12.1" defer></script>
+<script src="versus.js?v=3.12.1" defer></script>
+<script src="spiel.js?v=3.12.1" defer></script>
 </head>
 <body>
 <header class="top">
@@ -153,6 +153,7 @@
       <strong id="versus-clock" hidden>00:00.00</strong>
       <span id="versus-player" hidden></span>
       <span id="versus-opponent" hidden></span>
+      <span id="versus-series" hidden></span>
     </div>
     <p id="versus-message" role="status"></p>
     <p id="versus-action-error" role="status" hidden></p>
@@ -175,9 +176,6 @@
     <p id="versus-result-text"></p>
     <p id="versus-rating"></p>
     <div class="versus-actions">
-      <button id="result-same" type="button" class="secondary" hidden>Same course</button>
-      <button id="result-setup" type="button" class="secondary" hidden>Room settings</button>
-      <button id="result-next" type="button" class="secondary" hidden>Next course</button>
       <form method="dialog"><button class="secondary">Close</button></form>
     </div>
   </dialog>
@@ -200,7 +198,6 @@
         <div class="board" id="board" aria-label="Board"></div>
         <p id="board-countdown" role="status" hidden></p>
       </div>
-      <div class="legend"><span><i class="start"></i> Start</span><span id="hint-key"><i class="possible"></i> Legal move</span><span><b class="pawn-glyph pawn-key" aria-hidden="true"></b> Pawn</span><span><i class="fragile"></i> Single-use</span><span id="opponent-key" hidden><i class="opponent"></i> Opponent</span><span><i class="goal"></i> Finish</span></div>
       <details id="solo-board" class="panel" open hidden>
         <summary>Map leaderboard · Top 10</summary>
         <p id="solo-board-status" role="status"></p>
@@ -310,7 +307,7 @@
         </form>
       </details>
       <form id="account-preferences" class="account-form">
-        <label><input id="account-move-hints" type="checkbox"> Show legal moves by default</label>
+        <label class="account-checkbox"><input id="account-move-hints" type="checkbox"><span>Show legal moves by default</span></label>
         <button class="secondary">Save preference</button>
       </form>
       <button id="account-play" class="secondary" type="button">Back to game</button>
@@ -354,11 +351,14 @@
     <div id="player-stats"></div>
     <details id="player-history" hidden>
       <summary>Rating history</summary>
-      <label>Map size
+      <p id="player-history-chart-status" role="status"></p>
+      <canvas id="player-history-chart" width="420" height="180" hidden role="img"
+        aria-label="Elo by date for Small, Medium, Large and Very large" aria-describedby="player-history-legend"></canvas>
+      <ul id="player-history-legend" hidden></ul>
+      <label>Game list by map size
         <select id="player-history-size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="extra">Very large</option></select>
       </label>
       <p id="player-history-status" role="status"></p>
-      <canvas id="player-history-chart" width="420" height="90" hidden aria-hidden="true"></canvas>
       <div id="player-history-games"></div>
     </details>
     <details id="player-maps-details" hidden>
@@ -374,6 +374,7 @@
       <form method="dialog"><button class="secondary" aria-label="Close friends">×</button></form>
     </div>
     <p id="friends-status" role="status"></p>
+    <ul id="friends-invites"></ul>
     <ul id="friends-list"></ul>
   </dialog>
 </main>

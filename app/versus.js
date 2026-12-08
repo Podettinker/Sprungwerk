@@ -36,12 +36,10 @@ function installVersus(game) {
     if (!done) return;
     const won = data.winner === data.player.id;
     get('versus-result-title').textContent = won ? 'You won!' : data.player.gaveUp ? 'You forfeited' : 'Your opponent won';
-    const ownTime = data.player.finishedAt === null ? '' :
-      'Your time ' + ((data.player.finishedAt - data.start) / 1000).toFixed(2) + ' s · ' + data.player.moves + ' jumps · ';
-    get('versus-result-text').textContent = [ownTime.replace(/ · $/, ''), data.complete ? '' : 'Your opponent can still finish.']
+    const jumps = data.player.finishedAt === null ? '' : data.player.moves + (data.player.moves === 1 ? ' jump' : ' jumps');
+    get('versus-result-text').textContent = [jumps, data.complete ? '' : 'Your opponent can still finish.']
       .filter(Boolean).join(' · ');
     result.classList.toggle('winner', won);
-    get('result-same').hidden = get('result-next').hidden = data.quick || data.departed || ratingPending(data) || !(data.host && data.complete && !data.seriesOver);
     const rematch = get('result-rematch');
     get('rematch-actions').hidden = !data.quick || !data.complete;
     rematch.hidden = data.departed;
@@ -53,11 +51,10 @@ function installVersus(game) {
     rematch.textContent = data.rematch ? 'Waiting for rematch…' : data.opponentRematch ? 'Accept rematch' : 'Rematch';
     const rating = data.rating;
     get('versus-rating').textContent = !rating ? '' : rating.result
-      ? (rating.result.points > 0 ? '+' : '') + rating.result.points + ' Elo (' + sizeLabels[data.size] + ') · New rating ' + rating.result.total
+      ? (rating.result.points > 0 ? '+' : '') + rating.result.points + ' Elo (' + sizeLabels[data.size] + ')'
       : !rating.enabled ? 'Elo is not configured yet.'
       : rating.failed ? 'Could not save your rating.' : 'Saving Elo…';
     get('result-search').hidden = !data.quick || !data.complete;
-    get('result-setup').hidden = data.quick || data.departed || ratingPending(data) || !(data.host && data.complete && data.seriesOver);
     if (announcedRound !== data.round) {
       announcedRound = data.round;
       if (!result.open) result.show();
@@ -83,6 +80,14 @@ function installVersus(game) {
     }
     const urls = session.addresses.length ? session.addresses : location.hostname === '127.0.0.1'
       ? [] : [new URL('/?room=' + data.code, location.href).href];
+    if (window.sprungwerkAccount?.playerId()) {
+      const invite = document.createElement('button');
+      invite.type = 'button';
+      invite.className = 'secondary';
+      invite.textContent = 'Invite a friend';
+      invite.addEventListener('click', () => window.sprungwerkSocial?.openFriends(session));
+      box.append(invite);
+    }
     if (!urls.length) return;
     const label = document.createElement('p');
     label.textContent = 'Room ' + data.code + ' · Scan with your phone camera or share the link.';
@@ -285,6 +290,7 @@ function installVersus(game) {
     get('versus-create').hidden = false;
     get('versus-join').hidden = false;
     get('versus-player').hidden = true;
+    get('versus-series').hidden = true;
     get('rematch-actions').hidden = true;
     get('versus-clock').hidden = true;
     for (const id of ['versus-room-setup', 'versus-save-setup', 'versus-cancel-setup', 'versus-setup-note']) get(id).hidden = true;
@@ -422,10 +428,7 @@ function installVersus(game) {
   });
   get('versus-start').addEventListener('click', () => request('start'));
   get('versus-new-map').addEventListener('click', () => request('start', {newMap: true}));
-  get('result-setup').addEventListener('click', () => request('setup'));
   get('result-rematch').addEventListener('click', () => request('quick-rematch', {round: snapshot.round}));
-  get('result-same').addEventListener('click', () => request('start'));
-  get('result-next').addEventListener('click', () => request('start', {newMap: true}));
   get('versus-restart').addEventListener('click', () => {
     if (snapshot) request('restart-run', {round: snapshot.round, attempt: snapshot.player.attempt});
   });
@@ -572,8 +575,9 @@ async function openPlayerProfile(id, token) {
     renderSizeRatings(ratings, profile.elos);
     stats.append(ratings);
     history.hidden = false;
-    history.ontoggle = () => { if (history.open) void loadRatingHistory(id, historySize.value, request); };
-    historySize.onchange = () => void loadRatingHistory(id, historySize.value, request);
+    const loadHistory = installRatingHistory(id, historySize, request);
+    history.ontoggle = () => { if (history.open) void loadHistory(); };
+    historySize.onchange = () => void loadHistory();
     for (const label of [
       'Online medals · ' + profile.gold + ' Gold · ' + profile.silver + ' Silver · ' + profile.bronze + ' Bronze',
       'Daily first places · ' + profile.daily_first_places
@@ -598,62 +602,168 @@ async function openPlayerProfile(id, token) {
   }
 }
 
-let historyRequest = 0;
-async function loadRatingHistory(id, size, profileRequest) {
-  const request = ++historyRequest;
-  const status = document.getElementById('player-history-status');
-  const list = document.getElementById('player-history-games');
-  const chart = document.getElementById('player-history-chart');
-  status.textContent = 'Loading history…';
-  list.replaceChildren();
-  chart.hidden = true;
-  try {
-    const response = await fetch('/api/player-history?id=' + encodeURIComponent(id) + '&size=' + size, {
-      signal: AbortSignal.timeout(6000)
-    });
-    const data = await response.json();
-    if (request !== historyRequest || profileRequest !== playerProfileRequest) return;
-    if (!response.ok) throw new Error(data.error);
-    status.textContent = data.games.length ? 'Most recent ranked games' : 'No ranked games for this size yet.';
-    const dateFormat = new Intl.DateTimeFormat('de-DE', {
-      timeZone: 'Europe/Berlin', year: '2-digit', month: '2-digit', day: '2-digit'
-    });
-    let day = '';
-    let group;
-    for (const game of data.games) {
-      const date = dateFormat.format(new Date(game.played_at));
-      if (date !== day) {
-        day = date;
-        const header = document.createElement('h4');
-        header.textContent = day;
-        group = document.createElement('ul');
-        list.append(header, group);
-      }
-      const line = document.createElement('li');
-      line.textContent = (game.won ? 'Win' : 'Loss') + ' vs ' + game.opponent_name +
-        ' · ' + game.start_elo + ' Elo vs ' + game.opponent_start_elo + ' Elo';
-      group.append(line);
+const historyStyles = {
+  small: {color: '#d6eca4', dash: [], stroke: 'solid'},
+  medium: {color: '#90dcef', dash: [8, 4], stroke: 'dashed'},
+  large: {color: '#ffd180', dash: [2, 4], stroke: 'dotted'},
+  extra: {color: '#f4a8d7', dash: [10, 4, 2, 4], stroke: 'dashed'}
+};
+const historyDate = new Intl.DateTimeFormat('de-DE', {
+  timeZone: 'Europe/Berlin', year: '2-digit', month: '2-digit', day: '2-digit'
+});
+
+async function fetchRatingHistory(id, size) {
+  const response = await fetch('/api/player-history?id=' + encodeURIComponent(id) + '&size=' + size, {
+    signal: AbortSignal.timeout(6000)
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data.games;
+}
+
+function renderRatingGames(list, games) {
+  let day = '';
+  let group;
+  for (const game of games) {
+    const date = historyDate.format(new Date(game.played_at));
+    if (date !== day) {
+      day = date;
+      const header = document.createElement('h4');
+      header.textContent = day;
+      group = document.createElement('ul');
+      list.append(header, group);
     }
-    const points = data.games.map(game => game.elo).reverse();
-    if (points.length < 2) return;
-    chart.hidden = false;
-    const ctx = chart.getContext('2d');
-    const min = Math.min(...points);
-    const span = Math.max(1, Math.max(...points) - min);
-    ctx.clearRect(0, 0, chart.width, chart.height);
-    ctx.strokeStyle = '#d6eca4';
-    ctx.lineWidth = 2;
+    const line = document.createElement('li');
+    line.textContent = (game.won ? 'Win' : 'Loss') + ' vs ' + game.opponent_name +
+      ' · ' + game.start_elo + ' Elo vs ' + game.opponent_start_elo + ' Elo';
+    group.append(line);
+  }
+}
+
+function drawRatingHistory(chart, legend, series) {
+  legend.replaceChildren();
+  for (const {size, points, failed} of series) {
+    const item = document.createElement('li');
+    const swatch = document.createElement('i');
+    swatch.style.borderColor = historyStyles[size].color;
+    swatch.style.borderTopStyle = historyStyles[size].stroke;
+    swatch.setAttribute('aria-hidden', 'true');
+    const suffix = failed ? ' (unavailable)' : points.length ? '' : ' (no games)';
+    item.append(swatch, sizeLabels[size] + suffix);
+    legend.append(item);
+  }
+
+  const points = series.flatMap(entry => entry.points);
+  chart.hidden = !points.length;
+  if (!points.length) return;
+  const ctx = chart.getContext('2d');
+  if (!ctx) return;
+  const left = 44, right = chart.width - 34, top = 23, bottom = chart.height - 44;
+  const first = Math.min(...points.map(point => point.time));
+  const last = Math.max(...points.map(point => point.time));
+  const min = Math.min(...points.map(point => point.elo));
+  const max = Math.max(...points.map(point => point.elo));
+  const step = Math.max(10, Math.ceil(Math.max(1, max - min) / 40) * 10);
+  const low = Math.floor(min / step) * step - step;
+  const high = Math.ceil(max / step) * step + step;
+  const x = time => first === last ? (left + right) / 2 : left + (time - first) * (right - left) / (last - first);
+  const y = elo => bottom - (elo - low) * (bottom - top) / (high - low);
+
+  ctx.clearRect(0, 0, chart.width, chart.height);
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.setLineDash([]);
+  ctx.lineWidth = 1;
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#c9d6c6';
+  for (let value = low; value <= high; value += step) {
+    const pos = y(value);
+    ctx.strokeStyle = '#536451';
     ctx.beginPath();
-    points.forEach((value, index) => {
-      const x = 6 + index * (chart.width - 12) / (points.length - 1);
-      const y = chart.height - 6 - (value - min) * (chart.height - 12) / span;
-      if (index === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    ctx.moveTo(left, pos);
+    ctx.lineTo(right, pos);
+    ctx.stroke();
+    ctx.fillText(String(value), left - 6, pos);
+  }
+  ctx.strokeStyle = '#83947c';
+  ctx.beginPath();
+  ctx.moveTo(left, top);
+  ctx.lineTo(left, bottom);
+  ctx.lineTo(right, bottom);
+  ctx.stroke();
+  ctx.textAlign = 'left';
+  ctx.fillText('Elo', 4, 10);
+  ctx.textAlign = 'center';
+  ctx.fillText('Date', (left + right) / 2, chart.height - 9);
+  const ticks = [first, (first + last) / 2, last];
+  const dates = ticks.map(time => historyDate.format(new Date(time)));
+  if (dates[0] === dates[2]) {
+    ctx.fillText(dates[0], (left + right) / 2, bottom + 15);
+  } else {
+    ticks.forEach((time, index) => {
+      if (index !== 1 || (dates[1] !== dates[0] && dates[1] !== dates[2])) {
+        ctx.fillText(dates[index], x(time), bottom + 15);
+      }
+    });
+  }
+
+  for (const {size, points: path} of series) {
+    if (!path.length) continue;
+    const {color, dash} = historyStyles[size];
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2;
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    path.forEach((point, index) => {
+      if (index === 0) ctx.moveTo(x(point.time), y(point.elo));
+      else ctx.lineTo(x(point.time), y(point.elo));
     });
     ctx.stroke();
-  } catch (error) {
-    if (request === historyRequest && profileRequest === playerProfileRequest) status.textContent = error.message;
+    ctx.setLineDash([]);
+    for (const point of path) {
+      ctx.beginPath();
+      ctx.arc(x(point.time), y(point.elo), 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
+}
+
+function installRatingHistory(id, sizePicker, profileRequest) {
+  const status = document.getElementById('player-history-status');
+  const chartStatus = document.getElementById('player-history-chart-status');
+  const list = document.getElementById('player-history-games');
+  const chart = document.getElementById('player-history-chart');
+  const legend = document.getElementById('player-history-legend');
+  let load;
+  chart.hidden = true;
+  legend.hidden = true;
+  chartStatus.textContent = '';
+  list.replaceChildren();
+  status.textContent = '';
+  return async () => {
+    if (!load) {
+      chartStatus.textContent = 'Loading rating history…';
+      load = Promise.allSettled(Object.keys(historyStyles).map(size => fetchRatingHistory(id, size)));
+    }
+    const results = await load;
+    if (profileRequest !== playerProfileRequest) return;
+    const sizes = Object.keys(historyStyles);
+    const series = results.map((result, index) => ({
+      size: sizes[index], failed: result.status === 'rejected',
+      points: (result.value || []).map(game => ({elo: game.elo, time: Date.parse(game.played_at)}))
+        .filter(point => Number.isFinite(point.time) && Number.isFinite(point.elo)).reverse()
+    }));
+    legend.hidden = false;
+    drawRatingHistory(chart, legend, series);
+    chartStatus.textContent = series.some(entry => entry.points.length) ? ''
+      : series.every(entry => entry.failed) ? 'Rating history is unavailable.' : 'No ranked games yet.';
+    list.replaceChildren();
+    const games = results[sizes.indexOf(sizePicker.value)]?.value;
+    status.textContent = !games ? 'Rating history is unavailable for this size.'
+      : games.length ? 'Most recent ranked games' : 'No ranked games for this size yet.';
+    if (games) renderRatingGames(list, games);
+  };
 }
 
 (function installSocial() {
@@ -662,6 +772,7 @@ async function loadRatingHistory(id, size, profileRequest) {
   const friendsButton = get('friends-open');
   const dialog = get('friends-dialog');
   const list = get('friends-list');
+  const invitationsList = get('friends-invites');
   const status = get('friends-status');
   const addFriend = get('player-add-friend');
   const profileStatus = get('player-friend-status');
@@ -679,6 +790,8 @@ async function loadRatingHistory(id, size, profileRequest) {
 
   let profileId = null;
   let friends = [];
+  let invitations = [];
+  let hostRoom = null;
   let refreshId = 0;
   let friendsRequest = 0;
 
@@ -709,17 +822,53 @@ async function loadRatingHistory(id, size, profileRequest) {
 
   function renderFriends() {
     const count = friends.filter(friend => friend.online).length;
-    friendsButton.textContent = 'Friends · ' + count + ' online';
+    const requests = friends.filter(friend => friend.state === 'incoming').length;
+    const notices = [
+      invitations.length ? invitations.length + (invitations.length === 1 ? ' invite' : ' invites') : '',
+      requests ? requests + (requests === 1 ? ' request' : ' requests') : ''
+    ].filter(Boolean);
+    friendsButton.textContent = ['Friends', ...notices, count + ' online'].join(' · ');
+    friendsButton.classList.toggle('has-notices', notices.length > 0);
     if (!dialog.open) return;
+    get('friends-title').textContent = hostRoom ? 'Invite a friend' : 'Friends';
     status.textContent = friends.length ? count + ' friends online' : 'Add friends from a player profile in the leaderboards.';
     list.replaceChildren();
-    for (const friend of friends) {
+    invitationsList.replaceChildren();
+    for (const invitation of hostRoom ? [] : invitations) {
+      const row = document.createElement('li');
+      const text = document.createElement('span');
+      text.textContent = invitation.name + ' challenged you to a race.';
+      const join = document.createElement('a');
+      join.href = '?room=' + encodeURIComponent(invitation.code);
+      join.className = 'secondary';
+      join.textContent = 'Join room';
+      const dismiss = document.createElement('button');
+      dismiss.className = 'secondary';
+      dismiss.type = 'button';
+      dismiss.textContent = 'Dismiss';
+      dismiss.addEventListener('click', () => void dismissInvitation(invitation.code, dismiss));
+      row.append(text, join, dismiss);
+      invitationsList.append(row);
+    }
+    const visibleFriends = hostRoom ? friends.filter(friend => friend.state === 'friend') : friends;
+    if (hostRoom && !visibleFriends.length) status.textContent = 'No confirmed friends to invite yet.';
+    for (const friend of visibleFriends) {
       const row = document.createElement('li');
       row.append(playerNameControl({display_name: friend.display_name, account_id: friend.player_id}));
       const activity = document.createElement('small');
       activity.textContent = friend.state === 'friend' ? (friend.online ? 'Online' : 'Offline')
         : friend.state === 'incoming' ? 'Friend request' : 'Request sent';
       row.append(activity);
+      if (hostRoom) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = 'Invite';
+        button.addEventListener('click', () => void sendInvitation(hostRoom, friend, button));
+        row.append(button);
+        list.append(row);
+        continue;
+      }
       const operations = friend.state === 'incoming' ? [['Accept', 'accept'], ['Decline', 'remove']]
         : [[friend.state === 'friend' ? 'Remove' : 'Cancel', 'remove']];
       for (const [label, operation] of operations) {
@@ -739,6 +888,7 @@ async function loadRatingHistory(id, size, profileRequest) {
     const data = await socialRequest('/api/friends', token);
     if (attempt !== friendsRequest || data.playerId !== window.sprungwerkAccount?.playerId()) return;
     friends = data.friends;
+    invitations = data.invitations || [];
     renderFriends();
     paintFriendAction();
   }
@@ -753,6 +903,7 @@ async function loadRatingHistory(id, size, profileRequest) {
       friendsButton.hidden = !token;
       if (!token) {
         friends = [];
+        invitations = [];
         friendsRequest++;
         paintFriendAction();
       }
@@ -784,7 +935,41 @@ async function loadRatingHistory(id, size, profileRequest) {
     }
   }
 
+  async function sendInvitation(room, friend, button) {
+    button.disabled = true;
+    try {
+      const token = await window.sprungwerkAccount?.accessToken();
+      await socialRequest('/api/versus', token, {action: 'invite-friend', code: room.code, token: room.token, player: friend.player_id});
+      status.textContent = 'Invitation sent to ' + friend.display_name + '.';
+      button.textContent = 'Sent';
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    }
+  }
+
+  async function dismissInvitation(code, button) {
+    button.disabled = true;
+    try {
+      const token = await window.sprungwerkAccount?.accessToken();
+      await socialRequest('/api/versus', token, {action: 'invite-dismiss', code});
+      invitations = invitations.filter(invite => invite.code !== code);
+      renderFriends();
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    }
+  }
+
+  function openFriends(room = null) {
+    hostRoom = room;
+    if (!dialog.open) dialog.showModal();
+    renderFriends();
+    void refreshSocial();
+  }
+
   window.sprungwerkSocial = {
+    openFriends,
     configurePlayer(id) {
       profileId = id;
       profileStatus.textContent = '';
@@ -797,13 +982,9 @@ async function loadRatingHistory(id, size, profileRequest) {
     const incoming = friends.some(friend => friend.player_id === profileId && friend.state === 'incoming');
     void changeFriend(profileId, incoming ? 'accept' : 'request', profileStatus, addFriend);
   });
-  friendsButton.addEventListener('click', () => {
-    if (!dialog.open) dialog.showModal();
-    renderFriends();
-    void refreshSocial();
-  });
+  friendsButton.addEventListener('click', () => openFriends());
   window.addEventListener('sprungwerk-user-change', () => void refreshSocial());
   document.addEventListener('visibilitychange', () => void refreshSocial());
-  setInterval(() => void refreshSocial(), 30_000);
+  setInterval(() => void refreshSocial(), 15_000);
   void refreshSocial();
 })();

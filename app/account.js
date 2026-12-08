@@ -73,10 +73,11 @@ window.sprungwerkAccountReady = (async function installAccount() {
     if (user && sessionToken) void loadElo(sessionToken, user.id);
   });
 
-  function moveHints() {
+  function moveHints(fallback) {
     if (!user) return null;
     const saved = user.user_metadata?.move_hints;
     if (typeof saved === 'boolean') return saved;
+    if (typeof fallback === 'boolean') return fallback;
     try {
       return JSON.parse(localStorage.getItem('sprungwerk.moveHints')) !== false;
     } catch {
