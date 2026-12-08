@@ -110,7 +110,7 @@ window.sprungwerkAccountReady = (async function installAccount() {
     for (const trigger of triggers) trigger.textContent = user ? (displayName || 'My account') : 'Log in';
     if (invited) {
       get('invite-identity').textContent = user ? 'Signed in as ' + (displayName || 'Player') : 'You can log in before joining.';
-      get('invite-account').textContent = user ? 'My account' : 'Log in';
+      get('invite-account').hidden = Boolean(user);
     }
   }
 

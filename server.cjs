@@ -75,6 +75,37 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     return active;
   }
 
+  async function createChallenge(data, req) {
+    if (typeof data.player !== 'string' || !uuidPattern.test(data.player)) {
+      return [400, {error: 'Invalid player ID.'}];
+    }
+    const identity = await verifiedIdentity(req);
+    if (identity.error) return [identity.status, {error: identity.error}];
+    if (data.player === identity.id) return [400, {error: 'Choose another player to challenge.'}];
+    try {
+      const recipient = await ratingsRequest('rpc/sprungwerk_public_player', {p_account: data.player});
+      if (!recipient) return [404, {error: 'Player not found.'}];
+      const size = 'medium';
+      const {account, profile} = await memberFromIdentity(identity, size);
+      openInvitations(data.player);
+      const pending = [...invitations.values()].filter(invite => invite.sender === identity.id);
+      if (invitations.size >= 3000 || pending.length >= 3) {
+        return [409, {error: 'There are too many pending challenges. Try again later.'}];
+      }
+      const room = openRoom(size, settings({size, target: 1}));
+      if (!room) return [503, {error: 'All rooms are currently occupied.'}];
+      room.accounts[0] = account;
+      room.profiles[0] = profile;
+      invitations.set(data.player + ':' + room.code, {
+        code: room.code, recipient: data.player, sender: identity.id, name: profile.name, expires: Date.now() + 300_000
+      });
+      const host = room.players[0];
+      return [200, {...view(room, host), token: host.token}];
+    } catch {
+      return [503, {error: 'Could not send this challenge.'}];
+    }
+  }
+
   async function handleInvitation(data, req) {
     if (typeof data.code !== 'string' || !/^[0-9A-F]{6}$/.test(data.code)) return [400, {error: 'Invalid room code.'}];
     const identity = await verifiedIdentity(req);
@@ -550,6 +581,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const {action, code, token} = data;
     if (action === 'presence') return handlePresence(data, req);
     if (action === 'friend') return friendRequest(data, req);
+    if (action === 'challenge-player') return createChallenge(data, req);
     if (action === 'invite-friend' || action === 'invite-dismiss') return handleInvitation(data, req);
     if (['daily-start', 'daily-finish', 'solo-start', 'solo-finish'].includes(action)) return handleTimedRun(data, req);
     if (['quick-search', 'quick-guest', 'quick-state', 'quick-cancel'].includes(action)) return handleSearch(data, req);
@@ -682,7 +714,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       room.revision++;
       return [200, view(room, room.players[0])];
     }
-    const canReady = canPrepare && !room.setup && room.players.length === 2 && data.round === room.round;
+    const canReady = canPrepare && !room.setup && data.round === room.round;
     if (canReady && player.id === 0 && action === 'private-map' && room.start !== null) {
       const next = data.newMap === true;
       if (next !== room.privateNextMap) {
@@ -696,8 +728,9 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
         if (room.privateReady.delete(player.id)) room.revision++;
         return [200, view(room, player)];
       }
-      const counts = handicapCounts(room);
-      if (!counts) return [409, {error: 'Elo handicap requires both players to log in and have an available rating.'}];
+      if (room.privateReady.has(1 - player.id) && !handicapCounts(room)) {
+        return [409, {error: 'Elo handicap requires both players to log in and have an available rating.'}];
+      }
       if (!room.privateReady.has(player.id)) {
         room.privateReady.add(player.id);
         room.revision++;
@@ -711,7 +744,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       room.privateReady.clear();
       room.privateNextMap = false;
       room.ratingMatch = newRatingMatch();
-      buildHandicap(room, counts);
+      buildHandicap(room, handicapCounts(room));
       const choices = pieces.filter(piece => piece !== room.piece);
       room.piece = room.enemy === 'random' ? choices[randomInt(choices.length)] : room.enemy;
       room.patrol = room.patrols[room.piece] ?? [];

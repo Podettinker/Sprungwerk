@@ -183,22 +183,22 @@ function installVersus(game) {
     }
     const start = get('versus-start');
     const between = !data.quick && !data.ended && !data.departed && !ratingPending(data) &&
-      !data.setup && (data.start === null || data.complete);
-    get('versus-room-setup').hidden = !(between && data.host);
-    start.hidden = !between || !data.opponent;
-    start.setAttribute('aria-pressed', String(data.privateReady));
-    start.textContent = data.privateReady ? 'Cancel ready' : data.seriesOver ? 'Rematch' : 'Ready';
-    get('versus-next-course').hidden = start.hidden || !data.host || data.start === null;
+      (data.start === null || data.complete);
+    get('versus-room-setup').hidden = !(between && data.host && !data.setup);
+    start.hidden = !between || (data.setup ? !data.host : !data.host && !data.opponent);
+    start.setAttribute('aria-pressed', String(Boolean(data.privateReady)));
+    start.textContent = data.setup ? 'Apply & ready' : data.privateReady ? 'Cancel ready' : data.seriesOver ? 'Rematch' : 'Ready';
+    get('versus-next-course').hidden = start.hidden || data.setup || !data.host || data.start === null;
     get('versus-new-map').value = data.privateNextMap ? 'new' : 'same';
     const readiness = get('versus-ready-status');
-    readiness.hidden = start.hidden;
-    readiness.textContent = start.hidden ? '' :
-      (data.privateReady ? 'You: ready' : 'You: not ready') + ' · ' + (data.opponent?.name || 'Opponent') +
-      (data.opponentReady ? ': ready' : ': not ready') +
+    readiness.hidden = start.hidden || data.setup;
+    readiness.textContent = readiness.hidden ? '' :
+      (data.privateReady ? 'You: ready' : 'You: not ready') + ' · ' +
+      (data.opponent ? data.opponent.name + (data.opponentReady ? ': ready' : ': not ready') : 'Waiting for opponent') +
       (!data.host && data.start !== null ? (data.privateNextMap ? ' · New course' : ' · Same course') : '');
     if (change) showInvites(data);
-    game.state(data, data.now + (performance.now() - sentAt) / 2 - performance.now(), focus);
     if (change) updateResult(data);
+    game.state(data, data.now + (performance.now() - sentAt) / 2 - performance.now(), focus);
     if (data.rating?.result?.total !== undefined && data.rating.result.total !== previousElo) {
       previousElo = data.rating.result.total;
       window.dispatchEvent(new CustomEvent('sprungwerk-elo', {detail: previousElo}));
@@ -241,6 +241,7 @@ function installVersus(game) {
         timer = setInterval(() => request('state'), 150);
       }
       receive(data, sentAt, payload?.focus);
+      return data;
     } catch (error) {
       if (attempt === generation) {
         if (error.status && session && !poll) {
@@ -433,8 +434,14 @@ function installVersus(game) {
     event.preventDefault();
     privateRequest('join', {code: invited ? inviteCode : get('versus-code').value.trim().toUpperCase()});
   });
-  get('versus-start').addEventListener('click', () => {
-    if (snapshot) void request('private-ready', {round: snapshot.round, ready: !snapshot.privateReady});
+  get('versus-start').addEventListener('click', async () => {
+    if (!snapshot) return;
+    if (snapshot.setup) {
+      const saved = await request('save-setup', settings());
+      if (saved && !saved.setup) void request('private-ready', {round: saved.round, ready: true});
+    } else {
+      void request('private-ready', {round: snapshot.round, ready: !snapshot.privateReady});
+    }
   });
   get('versus-new-map').addEventListener('change', event => {
     if (snapshot) void request('private-map', {round: snapshot.round, newMap: event.currentTarget.value === 'new'});
@@ -449,6 +456,33 @@ function installVersus(game) {
   window.addEventListener('pagehide', () => {
     if (ticket) navigator.sendBeacon('/api/versus', JSON.stringify({action: 'quick-cancel', ticket}));
     if (session) navigator.sendBeacon('/api/versus', JSON.stringify({action: 'leave', ...session}));
+  });
+
+  window.addEventListener('sprungwerk-profile-challenge', async event => {
+    const {id, button, status} = event.detail;
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      await window.sprungwerkAccountReady;
+      const token = await window.sprungwerkAccount?.accessToken();
+      if (!token) throw new Error('Log in to challenge this player.');
+      if (invited) {
+        throw new Error('Go back to Home before starting a new room.');
+      }
+      if (!panel.hidden && !leave()) return;
+      open('private');
+      status.textContent = 'Sending challenge…';
+      const room = await request('challenge-player', {player: id}, token);
+      if (!room?.token) throw new Error(message.textContent || 'Could not send this challenge.');
+      for (const id of ['player-dialog', 'leaderboard-dialog', 'friends-dialog', 'daily-board-dialog', 'account-dialog']) {
+        const dialog = get(id);
+        if (dialog.open) dialog.close();
+      }
+    } catch (error) {
+      status.textContent = error.message || 'Could not send this challenge.';
+    } finally {
+      button.disabled = false;
+    }
   });
 
   const leaderboardSize = get('leaderboard-size');
@@ -814,6 +848,7 @@ function installRatingHistory(id, sizePicker, profileRequest) {
   const invitationsList = get('friends-invites');
   const status = get('friends-status');
   const addFriend = get('player-add-friend');
+  const challenge = get('player-challenge');
   const profileStatus = get('player-friend-status');
   const notice = get('invite-notice');
   const noticeText = get('invite-notice-text');
@@ -858,6 +893,7 @@ function installRatingHistory(id, sizePicker, profileRequest) {
   function paintFriendAction() {
     const own = window.sprungwerkAccount?.playerId();
     addFriend.hidden = !profileId || !own || profileId === own;
+    challenge.hidden = addFriend.hidden;
     if (addFriend.hidden) return;
     const state = friends.find(friend => friend.player_id === profileId)?.state;
     addFriend.textContent = state === 'incoming' ? 'Accept friend request'
@@ -1054,6 +1090,11 @@ function installRatingHistory(id, sizePicker, profileRequest) {
     }
   };
 
+  challenge.addEventListener('click', () => {
+    if (profileId) window.dispatchEvent(new CustomEvent('sprungwerk-profile-challenge', {
+      detail: {id: profileId, button: challenge, status: profileStatus}
+    }));
+  });
   addFriend.addEventListener('click', () => {
     if (!profileId) return;
     const incoming = friends.some(friend => friend.player_id === profileId && friend.state === 'incoming');

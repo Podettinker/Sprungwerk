@@ -359,7 +359,7 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #versus #versus-result .versus-actions { gap: 5px; }
 #rematch-status, #online-count { color: var(--muted); font-size: .8rem; }
 #versus-private-mode[aria-expanded="true"] { border-color: var(--lime); }
-#player-maps-details, #player-add-friend { margin-top: 12px; }
+#player-maps-details, #player-add-friend, #player-challenge { margin-top: 12px; }
 #player-maps-details ul, #player-history-games ul { padding-inline-start: 16px; }
 #player-history-games h4 { margin: 8px 0 4px; }
 #player-history-games ul { list-style: none; padding: 0; margin: 0; }
