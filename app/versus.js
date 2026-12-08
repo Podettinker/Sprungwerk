@@ -186,16 +186,19 @@ function installVersus(game) {
       (data.start === null || data.complete);
     get('versus-room-setup').hidden = !(between && data.host && !data.setup);
     start.hidden = !between || (data.setup ? !data.host : !data.host && !data.opponent);
-    start.setAttribute('aria-pressed', String(Boolean(data.privateReady)));
-    start.textContent = data.setup ? 'Apply & ready' : data.privateReady ? 'Cancel ready' : data.seriesOver ? 'Rematch' : 'Ready';
-    get('versus-next-course').hidden = start.hidden || data.setup || !data.host || data.start === null;
-    get('versus-new-map').value = data.privateNextMap ? 'new' : 'same';
+    const rematch = data.start !== null && data.complete && !data.setup;
+    const sameMap = get('versus-same-map');
+    start.setAttribute('aria-pressed', String(rematch ? data.privateChoice === 'new' : Boolean(data.privateReady)));
+    start.textContent = data.setup ? 'Apply & ready' : rematch ? 'Rematch' : data.privateReady ? 'Cancel ready' : 'Ready';
+    sameMap.hidden = start.hidden || !rematch;
+    sameMap.setAttribute('aria-pressed', String(data.privateChoice === 'same'));
     const readiness = get('versus-ready-status');
     readiness.hidden = start.hidden || data.setup;
+    const choiceLabel = choice => choice === 'new' ? 'Rematch (new map)' : choice === 'same' ? 'Rematch same map'
+      : choice === 'ready' ? 'ready' : 'not ready';
     readiness.textContent = readiness.hidden ? '' :
-      (data.privateReady ? 'You: ready' : 'You: not ready') + ' · ' +
-      (data.opponent ? data.opponent.name + (data.opponentReady ? ': ready' : ': not ready') : 'Waiting for opponent') +
-      (!data.host && data.start !== null ? (data.privateNextMap ? ' · New course' : ' · Same course') : '');
+      'You: ' + choiceLabel(data.privateChoice) + ' · ' +
+      (data.opponent ? data.opponent.name + ': ' + choiceLabel(data.opponentChoice) : 'Waiting for opponent');
     if (change) showInvites(data);
     if (change) updateResult(data);
     game.state(data, data.now + (performance.now() - sentAt) / 2 - performance.now(), focus);
@@ -302,7 +305,7 @@ function installVersus(game) {
     get('versus-clock').hidden = true;
     for (const id of ['versus-room-setup', 'versus-save-setup', 'versus-cancel-setup', 'versus-setup-note']) get(id).hidden = true;
     get('versus-start').hidden = true;
-    get('versus-next-course').hidden = true;
+    get('versus-same-map').hidden = true;
     get('versus-ready-status').hidden = true;
     get('versus-give-up').hidden = true;
     get('versus-restart').hidden = true;
@@ -434,18 +437,26 @@ function installVersus(game) {
     event.preventDefault();
     privateRequest('join', {code: invited ? inviteCode : get('versus-code').value.trim().toUpperCase()});
   });
+  function selectPrivateReady(choice) {
+    if (!snapshot) return;
+    void request('private-ready', {
+      round: snapshot.round, ready: snapshot.privateChoice !== choice, map: choice
+    });
+  }
+
   get('versus-start').addEventListener('click', async () => {
     if (!snapshot) return;
     if (snapshot.setup) {
       const saved = await request('save-setup', settings());
-      if (saved && !saved.setup) void request('private-ready', {round: saved.round, ready: true});
+      if (saved && !saved.setup) {
+        const choice = saved.start === null ? 'ready' : 'new';
+        void request('private-ready', {round: saved.round, ready: true, map: choice});
+      }
     } else {
-      void request('private-ready', {round: snapshot.round, ready: !snapshot.privateReady});
+      selectPrivateReady(snapshot.start === null ? 'ready' : 'new');
     }
   });
-  get('versus-new-map').addEventListener('change', event => {
-    if (snapshot) void request('private-map', {round: snapshot.round, newMap: event.currentTarget.value === 'new'});
-  });
+  get('versus-same-map').addEventListener('click', () => selectPrivateReady('same'));
   get('result-rematch').addEventListener('click', () => request('quick-rematch', {round: snapshot.round}));
   get('versus-restart').addEventListener('click', () => {
     if (snapshot) request('restart-run', {round: snapshot.round, attempt: snapshot.player.attempt});
@@ -459,7 +470,7 @@ function installVersus(game) {
   });
 
   window.addEventListener('sprungwerk-profile-challenge', async event => {
-    const {id, button, status} = event.detail;
+    const {id, button, status, openSetup} = event.detail;
     if (button.disabled) return;
     button.disabled = true;
     try {
@@ -472,7 +483,7 @@ function installVersus(game) {
       if (!panel.hidden && !leave()) return;
       open('private');
       status.textContent = 'Sending challenge…';
-      const room = await request('challenge-player', {player: id}, token);
+      const room = await request('challenge-player', {player: id, openSetup}, token);
       if (!room?.token) throw new Error(message.textContent || 'Could not send this challenge.');
       for (const id of ['player-dialog', 'leaderboard-dialog', 'friends-dialog', 'daily-board-dialog', 'account-dialog']) {
         const dialog = get(id);
@@ -968,6 +979,14 @@ function installRatingHistory(id, sizePicker, profileRequest) {
         list.append(row);
         continue;
       }
+      if (friend.state === 'friend') {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = 'Challenge';
+        button.addEventListener('click', () => challengePlayer(friend.player_id, button, status, true));
+        row.append(button);
+      }
       const operations = friend.state === 'incoming' ? [['Accept', 'accept'], ['Decline', 'remove']]
         : [[friend.state === 'friend' ? 'Remove' : 'Cancel', 'remove']];
       for (const [label, operation] of operations) {
@@ -1090,10 +1109,13 @@ function installRatingHistory(id, sizePicker, profileRequest) {
     }
   };
 
-  challenge.addEventListener('click', () => {
-    if (profileId) window.dispatchEvent(new CustomEvent('sprungwerk-profile-challenge', {
-      detail: {id: profileId, button: challenge, status: profileStatus}
+  function challengePlayer(id, button, status, openSetup) {
+    window.dispatchEvent(new CustomEvent('sprungwerk-profile-challenge', {
+      detail: {id, button, status, openSetup}
     }));
+  }
+  challenge.addEventListener('click', () => {
+    if (profileId) challengePlayer(profileId, challenge, profileStatus, dialog.open);
   });
   addFriend.addEventListener('click', () => {
     if (!profileId) return;

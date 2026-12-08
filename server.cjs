@@ -84,7 +84,12 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     if (data.player === identity.id) return [400, {error: 'Choose another player to challenge.'}];
     try {
       const recipient = await ratingsRequest('rpc/sprungwerk_public_player', {p_account: data.player});
-      if (!recipient) return [404, {error: 'Player not found.'}];
+      if (!recipient) {
+        const friends = await ratingsRequest('rpc/sprungwerk_friend_list', {p_account: identity.id});
+        if (!friends.some(friend => friend.state === 'friend' && friend.player_id === data.player)) {
+          return [404, {error: 'Player not found.'}];
+        }
+      }
       const size = 'medium';
       const {account, profile} = await memberFromIdentity(identity, size);
       openInvitations(data.player);
@@ -96,6 +101,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       if (!room) return [503, {error: 'All rooms are currently occupied.'}];
       room.accounts[0] = account;
       room.profiles[0] = profile;
+      room.setup = data.openSetup === true;
       invitations.set(data.player + ':' + room.code, {
         code: room.code, recipient: data.player, sender: identity.id, name: profile.name, expires: Date.now() + 300_000
       });
@@ -361,7 +367,8 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       departed: Boolean(room.departed),
       privateReady: room.privateReady.has(player.id),
       opponentReady: room.privateReady.has(1 - player.id),
-      privateNextMap: room.privateNextMap,
+      privateChoice: room.privateReady.get(player.id) ?? null,
+      opponentChoice: room.privateReady.get(1 - player.id) ?? null,
       rematch: room.quick?.rematch.has(player.id) || false,
       opponentRematch: room.quick?.rematch.has(1 - player.id) || false,
       rating: isRated(room) ? {enabled: ratingsEnabled, failed: Boolean(room.ratingMatch.failed),
@@ -385,7 +392,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     do { code = randomBytes(3).toString('hex').toUpperCase(); } while (rooms.has(code));
     const track = freshTrack(size, options.enemy, null, Boolean(options.handicap && options.handicap !== 'off'));
     const host = freshPlayer(randomBytes(24).toString('hex'), 0, track.course);
-    const room = {code, size, ...options, ...track, scores: [0, 0], setup: false, privateReady: new Set(), privateNextMap: false,
+    const room = {code, size, ...options, ...track, scores: [0, 0], setup: false, privateReady: new Map(),
       accounts: [null, null], ratingMatch: newRatingMatch(), players: [host], profiles: [{name: 'Guest', elo: null}, {name: 'Guest', elo: null}], lastActive: Date.now(), round: 0, revision: 0, start: null,
       winner: null, ended: false, patrolTick: -1, stopAt: null, piece: null, patrol: [], extraTracks: [[], []], extraTick: -1};
     rooms.set(code, room);
@@ -704,7 +711,6 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
         room.extraTracks = [[], []];
         room.extraTick = -1;
         room.scores = [0, 0];
-        room.privateNextMap = false;
         room.start = null;
         room.winner = null;
         room.stopAt = null;
@@ -715,36 +721,30 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       return [200, view(room, room.players[0])];
     }
     const canReady = canPrepare && !room.setup && data.round === room.round;
-    if (canReady && player.id === 0 && action === 'private-map' && room.start !== null) {
-      const next = data.newMap === true;
-      if (next !== room.privateNextMap) {
-        room.privateNextMap = next;
-        room.privateReady.clear();
-        room.revision++;
-      }
-    }
     if (canReady && action === 'private-ready' && typeof data.ready === 'boolean') {
       if (!data.ready) {
         if (room.privateReady.delete(player.id)) room.revision++;
         return [200, view(room, player)];
       }
-      if (room.privateReady.has(1 - player.id) && !handicapCounts(room)) {
+      const choice = room.start === null ? 'ready' : data.map === 'same' ? 'same' : 'new';
+      const matched = room.privateReady.get(1 - player.id) === choice;
+      const counts = matched ? handicapCounts(room) : null;
+      if (matched && !counts) {
         return [409, {error: 'Elo handicap requires both players to log in and have an available rating.'}];
       }
-      if (!room.privateReady.has(player.id)) {
-        room.privateReady.add(player.id);
+      if (room.privateReady.get(player.id) !== choice) {
+        room.privateReady.set(player.id, choice);
         room.revision++;
       }
-      if (room.privateReady.size < 2) return [200, view(room, player)];
+      if (!matched) return [200, view(room, player)];
 
-      if (room.start !== null && room.privateNextMap) {
+      if (choice === 'new') {
         Object.assign(room, freshTrack(room.size, room.enemy, boardId(room.course), room.handicap !== 'off'));
       }
       if (seriesOver(room)) room.scores = [0, 0];
       room.privateReady.clear();
-      room.privateNextMap = false;
       room.ratingMatch = newRatingMatch();
-      buildHandicap(room, handicapCounts(room));
+      buildHandicap(room, counts);
       const choices = pieces.filter(piece => piece !== room.piece);
       room.piece = room.enemy === 'random' ? choices[randomInt(choices.length)] : room.enemy;
       room.patrol = room.patrols[room.piece] ?? [];
