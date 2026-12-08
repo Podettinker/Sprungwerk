@@ -242,7 +242,8 @@ if (typeof document !== 'undefined') {
   ghostMarker.textContent = '♞';
   ghostMarker.hidden = true;
   let recording, ghostRun, ghostIndex;
-  let showHints = read('sprungwerk.moveHints') !== false;
+  const defaultHints = () => window.sprungwerkAccount?.moveHints() ?? (read('sprungwerk.moveHints') !== false);
+  let showHints = defaultHints();
   let usedHints = showHints;
   const hintsToggle = get('hints-toggle');
 
@@ -525,11 +526,8 @@ if (typeof document !== 'undefined') {
       if (race.player.finishedAt !== null) text += ' · Your time ' + format(race.player.finishedAt - race.start);
       if (race.opponent.finishedAt !== null) text += ' · Opponent time ' + format(race.opponent.finishedAt - race.start);
       if (race.opponent.gaveUp) text += ' · Your opponent forfeited.';
-      if (race.seriesOver && race.complete) text += race.scores[race.player.id] >= race.target
-        ? ' You won the series!' : ' You lost the series.';
       if (!race.complete && race.player.finishedAt === null && !race.player.gaveUp) text += ' You can still finish.';
     }
-    else text += 'Live · Opponent ' + (course.pawns.size - race.opponent.pawns) + '/' + course.pawns.size + ' pawns';
     if (ready && hitAtMove === race.player.moves && !race.player.gaveUp && !race.ended) text += ' · A red piece caught you!';
     if (race.ended) text = 'The room was closed. Open Versus to start another race.';
     const message = get('versus-message');
@@ -736,7 +734,7 @@ if (typeof document !== 'undefined') {
     if (startClock) frame = requestAnimationFrame(tick);
   }
 
-  async function prepareSolo(size = sizeName, seed = level) {
+  async function prepareSolo(size = sizeName, seed = level, newMap = false) {
     const generation = ++runGeneration;
     let run = null;
     let delay = countdownMs;
@@ -754,6 +752,7 @@ if (typeof document !== 'undefined') {
       // The local run can still start if the ranking service is unavailable.
     }
     if (generation !== runGeneration || versus || daily) return;
+    if (newMap) showHints = defaultHints();
     sizeName = size;
     level = seed;
     sizePicker.value = size;
@@ -766,7 +765,7 @@ if (typeof document !== 'undefined') {
 
   hintsToggle.addEventListener('click', () => {
     showHints = !showHints;
-    write('sprungwerk.moveHints', showHints);
+    if (window.sprungwerkAccount?.moveHints() == null) write('sprungwerk.moveHints', showHints);
     if (!finished && (countdown || showHints && !usedHints)) {
       usedHints = showHints;
       ghostRun = ghosts[recordId()];
@@ -777,7 +776,7 @@ if (typeof document !== 'undefined') {
   const sizePicker = get('size');
   sizePicker.value = sizeName;
   sizePicker.addEventListener('change', () => {
-    void prepareSolo(sizePicker.value, randomSoloSeed());
+    void prepareSolo(sizePicker.value, randomSoloSeed(), true);
   });
   const restartRun = () => daily ? startDaily() : prepareSolo();
   get('restart').addEventListener('click', restartRun);
@@ -804,6 +803,7 @@ if (typeof document !== 'undefined') {
       const data = await dailyRequest('daily-start', {}, token);
       const delay = Math.max(0, data.start - data.now - (performance.now() - sent) / 2);
       if (generation !== runGeneration || !daily || versus) return;
+      if (!dailyRun) showHints = defaultHints();
       daily = data.day;
       get('daily-date').textContent = daily.label;
       get('game-layout').hidden = false;
@@ -858,7 +858,7 @@ if (typeof document !== 'undefined') {
     }
   }
   get('new').addEventListener('click', () => {
-    void prepareSolo(sizeName, randomSoloSeed(level));
+    void prepareSolo(sizeName, randomSoloSeed(level), true);
   });
   if (location.protocol === 'https:') {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
@@ -866,7 +866,6 @@ if (typeof document !== 'undefined') {
       get('download').hidden = !response.ok;
     }).catch(() => {});
   }
-  const soloHints = get('solo-hints');
   let currentMode = null;
   let nextMode = null;
 
@@ -891,7 +890,6 @@ if (typeof document !== 'undefined') {
     daily = mode === 'daily' ? dailyChallenge() : null;
     get('daily-date').textContent = daily ? daily.label : '';
     get('daily-status').hidden = true;
-    soloHints.checked = showHints;
     sizePicker.value = daily ? 'large' : sizeName;
     get('game-layout').hidden = true;
     reset(false);
@@ -927,9 +925,7 @@ if (typeof document !== 'undefined') {
   });
 
   function startSolo(size, seed = randomSoloSeed()) {
-    showHints = soloHints.checked;
-    write('sprungwerk.moveHints', showHints);
-    void prepareSolo(size, seed);
+    void prepareSolo(size, seed, true);
   }
 
   reset(false);
@@ -976,7 +972,6 @@ if (typeof document !== 'undefined') {
       const newMap = first || data.seed !== race.seed;
       const restarted = !first && data.round === race.round && data.player.attempt !== race.player.attempt;
       const hit = !first && !restarted && data.round === race.round && data.player.hits > race.player.hits;
-      const won = data.winner === data.player.id && (first || race.winner !== data.winner || race.round !== data.round);
       if (first || restarted || data.round !== race.round) hitAtMove = null;
       if (hit) hitAtMove = data.player.moves;
       const changed = newMap || restarted || hit || data.round !== race.round || data.player.moves !== race.player.moves ||
@@ -997,23 +992,14 @@ if (typeof document !== 'undefined') {
         ghostRun = null;
         render(focus);
       }
-      const opponent = get('versus-opponent');
-      opponent.hidden = !data.opponent;
-      if (data.opponent) {
-        const name = data.opponent.name || 'Guest';
-        const label = 'Against ' + name + (Number.isInteger(data.opponent.elo) ? ' · ' + data.opponent.elo + ' Elo' : '');
-        if (opponent.textContent !== label) opponent.textContent = label;
+      for (const [id, player] of [['versus-player', data.player], ['versus-opponent', data.opponent]]) {
+        const field = get(id);
+        field.hidden = !player;
+        const label = player ? (player.name || 'Guest') + (Number.isInteger(player.elo) ? ' · ' + player.elo + ' Elo' : '') : '';
+        if (field.textContent !== label) field.textContent = label;
       }
-      const score = get('versus-score');
-      score.hidden = false;
-      const handicap = data.handicaps?.some(Boolean) ? ' · Extra red pieces ' + data.handicaps[data.player.id] + ':' + data.handicaps[1 - data.player.id] : '';
-      const scoreText = 'You ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] +
-        ' Opponent · First to ' + data.target + (Number.isInteger(data.player.elo) ? ' · You: ' + data.player.elo + ' Elo' : '') + handicap;
-      if (score.textContent !== scoreText) score.textContent = scoreText;
       placeEnemy(data.setup || data.ended ? null : data.enemyCell, data.piece);
       placeExtraFigures(data.setup || data.ended ? [] : data.extraFigures || []);
-      if (won && !matchMedia('(prefers-reduced-motion: reduce)').matches) score.animate([{transform:'scale(1)'}, {transform:'scale(1.09)'}, {transform:'scale(1)'}],
-        {duration:420});
       if (hit && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
         get('board').animate([{opacity:1}, {opacity:.55}, {opacity:1}], {duration:300});
       }
@@ -1025,9 +1011,6 @@ if (typeof document !== 'undefined') {
   if (!versus) {
     showSetup('solo');
     const sharedMap = parseMapId(new URLSearchParams(location.search).get('map') || '');
-    if (sharedMap) {
-      get('solo-map-options').open = true;
-      mapInput.value = mapId(sharedMap.size, sharedMap.seed);
-    }
+    if (sharedMap) startSolo(sharedMap.size, sharedMap.seed);
   }
 }

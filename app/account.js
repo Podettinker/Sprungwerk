@@ -73,9 +73,22 @@ window.sprungwerkAccountReady = (async function installAccount() {
     if (user && sessionToken) void loadElo(sessionToken, user.id);
   });
 
+  function moveHints() {
+    if (!user) return null;
+    const saved = user.user_metadata?.move_hints;
+    if (typeof saved === 'boolean') return saved;
+    try {
+      return JSON.parse(localStorage.getItem('sprungwerk.moveHints')) !== false;
+    } catch {
+      return true;
+    }
+  }
+
   function showUser(next, token) {
     user = next || null;
     sessionToken = token || null;
+    get('account-move-hints').checked = moveHints() ?? true;
+    window.dispatchEvent(new Event('sprungwerk-user-change'));
     if (dialog.open) void loadAchievements();
     else achievementRequest++;
     if (loadedAccount !== (user?.id ?? null)) {
@@ -218,7 +231,9 @@ window.sprungwerkAccountReady = (async function installAccount() {
       const {data} = await client.auth.getSession();
       return data.session?.access_token ?? null;
     },
-    open: openAccount
+    open: openAccount,
+    moveHints,
+    playerId: () => user?.id ?? null
   };
   window.dispatchEvent(new Event('sprungwerk-account-ready'));
   for (const trigger of triggers) {
@@ -300,6 +315,11 @@ window.sprungwerkAccountReady = (async function installAccount() {
     const field = get('profile-password');
     submit(event.submitter, () => client.auth.updateUser({password: field.value}), 'Password changed.')
       .then(result => {if (result) field.value = '';});
+  });
+  get('account-preferences').addEventListener('submit', event => {
+    event.preventDefault();
+    const enabled = get('account-move-hints').checked;
+    submit(event.submitter, () => client.auth.updateUser({data: {move_hints: enabled}}), 'Preference saved.');
   });
   get('account-play').addEventListener('click', () => dialog.close());
   get('account-logout').addEventListener('click', event => {

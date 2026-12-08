@@ -59,7 +59,7 @@ begin
       display_name = coalesce(nullif(left(trim(case when account_id = p_winner then p_winner_name else p_loser_name end), 24), ''), 'Player')
     where size = p_size and account_id in (p_winner, p_loser);
 
-    insert into public.sprungwerk_size_matches values
+    insert into public.sprungwerk_size_matches (match_id,size,winner_id,loser_id,points,winner_rating,loser_rating,played_at) values
       (p_match, p_size, p_winner, p_loser, change_points, winner_before + change_points, loser_before - change_points, now())
     returning * into saved;
   end if;

@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.10.0">
-<script src="qrcode.js?v=3.10.0" defer></script>
-<script src="supabase.js?v=3.10.0" defer></script>
-<script src="account.js?v=3.10.0" defer></script>
-<script src="versus.js?v=3.10.0" defer></script>
-<script src="spiel.js?v=3.10.0" defer></script>
+<link rel="stylesheet" href="style.css?v=3.11.0">
+<script src="qrcode.js?v=3.11.0" defer></script>
+<script src="supabase.js?v=3.11.0" defer></script>
+<script src="account.js?v=3.11.0" defer></script>
+<script src="versus.js?v=3.11.0" defer></script>
+<script src="spiel.js?v=3.11.0" defer></script>
 </head>
 <body>
 <header class="top">
@@ -24,6 +24,8 @@
     <button id="leaderboard-open" class="secondary" type="button">Leaderboard</button>
   </nav>
   <div class="top-actions">
+    <small id="online-count" hidden></small>
+    <button id="friends-open" class="secondary" type="button" hidden>Friends</button>
     <button id="account-toggle" class="secondary" type="button" hidden>Log in</button>
   </div>
 </header>
@@ -41,7 +43,6 @@
         <button class="secondary" type="submit" value="large">Large</button>
         <button class="secondary" type="submit" value="extra">Very large</button>
       </div>
-      <label><input id="solo-hints" type="checkbox"> Show legal moves</label>
     </form>
     <details id="solo-map-options">
       <summary>Load by map ID</summary>
@@ -82,7 +83,7 @@
         <button class="secondary" type="button" data-match-mode="casual" data-size="extra">Very large</button>
         </div>
       </section>
-      <button id="versus-private-mode" class="secondary" type="button" aria-pressed="false"><strong>Private rooms</strong><span>Invite friends by link or QR code</span></button>
+      <button id="versus-private-mode" class="secondary" type="button" aria-expanded="false" aria-controls="versus-setup"><strong>Private rooms</strong><span>Invite friends by link or QR code</span></button>
     </div>
     <div class="versus-actions" id="quick-controls" hidden>
       <button id="quick-search" class="secondary" type="button">Cancel search</button>
@@ -150,7 +151,7 @@
     </div>
     <div class="versus-scorebar">
       <strong id="versus-clock" hidden>00:00.00</strong>
-      <span id="versus-score" hidden></span>
+      <span id="versus-player" hidden></span>
       <span id="versus-opponent" hidden></span>
     </div>
     <p id="versus-message" role="status"></p>
@@ -164,6 +165,22 @@
       <button id="versus-restart" class="secondary" hidden>Back to start</button>
       <button id="versus-give-up" class="secondary" hidden>Forfeit</button>
     </div>
+    <div id="rematch-actions" class="versus-actions" hidden>
+      <button id="result-rematch" type="button" class="secondary">Rematch</button>
+      <button id="result-search" type="button" class="secondary">Find another opponent</button>
+      <span id="rematch-status" role="status"></span>
+    </div>
+  <dialog id="versus-result" aria-labelledby="versus-result-title">
+    <h2 id="versus-result-title"></h2>
+    <p id="versus-result-text"></p>
+    <p id="versus-rating"></p>
+    <div class="versus-actions">
+      <button id="result-same" type="button" class="secondary" hidden>Same course</button>
+      <button id="result-setup" type="button" class="secondary" hidden>Room settings</button>
+      <button id="result-next" type="button" class="secondary" hidden>Next course</button>
+      <form method="dialog"><button class="secondary">Close</button></form>
+    </div>
+  </dialog>
   </section>
   <div class="layout" id="game-layout" hidden>
     <section class="arena" aria-label="Course">
@@ -224,19 +241,6 @@
     <div class="versus-actions">
       <button id="run-retry" type="button" class="secondary">Try again</button>
       <button id="run-next" type="button" class="secondary">Next course</button>
-      <form method="dialog"><button class="secondary">Close</button></form>
-    </div>
-  </dialog>
-  <dialog id="versus-result" aria-labelledby="versus-result-title">
-    <h2 id="versus-result-title"></h2>
-    <p id="versus-result-text"></p>
-    <p id="versus-rating"></p>
-    <div class="versus-actions">
-      <button id="result-rematch" type="button" class="secondary" hidden>Rematch</button>
-      <button id="result-search" type="button" class="secondary" hidden>Find another opponent</button>
-      <button id="result-same" type="button" class="secondary" hidden>Same course</button>
-      <button id="result-setup" type="button" class="secondary" hidden>Room settings</button>
-      <button id="result-next" type="button" class="secondary" hidden>Next course</button>
       <form method="dialog"><button class="secondary">Close</button></form>
     </div>
   </dialog>
@@ -305,6 +309,10 @@
           <button class="secondary">Change password</button>
         </form>
       </details>
+      <form id="account-preferences" class="account-form">
+        <label><input id="account-move-hints" type="checkbox"> Show legal moves by default</label>
+        <button class="secondary">Save preference</button>
+      </form>
       <button id="account-play" class="secondary" type="button">Back to game</button>
       <button id="account-logout" class="secondary" type="button">Log out</button>
     </div>
@@ -351,10 +359,22 @@
       </label>
       <p id="player-history-status" role="status"></p>
       <canvas id="player-history-chart" width="420" height="90" hidden aria-hidden="true"></canvas>
-      <ol id="player-history-games"></ol>
+      <div id="player-history-games"></div>
     </details>
-    <h3 id="player-maps-title" hidden>Solo maps at #1</h3>
-    <ul id="player-maps"></ul>
+    <details id="player-maps-details" hidden>
+      <summary id="player-maps-title">Solo maps at #1</summary>
+      <ul id="player-maps"></ul>
+    </details>
+    <button id="player-add-friend" class="secondary" type="button" hidden>Add friend</button>
+    <p id="player-friend-status" role="status"></p>
+  </dialog>
+  <dialog id="friends-dialog" aria-labelledby="friends-title">
+    <div class="account-head">
+      <h2 id="friends-title">Friends</h2>
+      <form method="dialog"><button class="secondary" aria-label="Close friends">×</button></form>
+    </div>
+    <p id="friends-status" role="status"></p>
+    <ul id="friends-list"></ul>
   </dialog>
 </main>
 </body>

@@ -140,7 +140,9 @@ footer { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
 
 .versus-scorebar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; }
 #versus-clock { color: var(--lime); font: 750 clamp(1.35rem, 4vw, 2rem) ui-monospace, monospace; font-variant-numeric: tabular-nums; }
-#versus-score { font-size: .88rem; font-weight: 750; }
+#versus-clock { flex-basis: 100%; }
+#versus-player, #versus-opponent { font-size: .85rem; font-weight: 700; }
+#versus-player { color: var(--lime); }
 .versus [hidden] { display: none; }
 .enemy-marker { position: absolute; z-index: 3; pointer-events: none; translate: -50% -50%; border-radius: 50%; width: clamp(14px, calc(70cqw / var(--columns)), 38px); aspect-ratio: 1; background: #761f2a; border: 1px solid #ff9a9a; color: #fff1ed; display: grid; place-items: center; font: clamp(12px, calc(57cqw / var(--columns)), 31px)/1 "Segoe UI Symbol", sans-serif; transition: left 120ms, top 120ms; }
 .enemy-marker[hidden] { display: none; }
@@ -346,8 +348,8 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 .matchmaking-card h3 { margin: 0 0 8px; color: var(--lime); font-size: 1.05rem; }
 #versus-private-mode { grid-column: 1 / -1; }
 .player-link { border: 0; background: none; padding: 0; color: var(--lime); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
-#player-dialog { width: min(475px, calc(100vw - 32px)); max-height: 85dvh; padding: 18px; border: 1px solid #75946a; border-radius: 14px; background: #1b2b20; color: var(--ink); }
-#player-dialog::backdrop { background: #111911d9; }
+:is(#player-dialog, #friends-dialog) { width: min(475px, calc(100vw - 32px)); max-height: 85dvh; padding: 18px; border: 1px solid #75946a; border-radius: 14px; background: #1b2b20; color: var(--ink); }
+:is(#player-dialog, #friends-dialog)::backdrop { background: #111911d9; }
 #player-dialog a { color: var(--lime); }
 .player-ratings { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .player-ratings dd { margin: 0; }
@@ -358,3 +360,19 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #account-player-stats, #profile-map-list { margin-top: 8px; }
 @media (max-width: 720px) { .mode-actions { grid-template-columns: 1fr; } }
 @media (max-width: 420px) { .size-buttons { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+#versus-result[open] { position: static; width: auto; margin: 6px 0 0; padding: 6px 9px; box-shadow: none; }
+#versus #versus-result h2 { display: block; font-size: .98rem; letter-spacing: 0; }
+#versus #versus-result p { margin: 3px 0; font-size: .8rem; }
+#versus #versus-result p:empty, #versus-message:empty { display: none; }
+#versus #versus-result .versus-actions { gap: 5px; }
+#rematch-status, #online-count { color: var(--muted); font-size: .8rem; }
+#versus-private-mode[aria-expanded="true"] { border-color: var(--lime); }
+#player-maps-details, #player-add-friend { margin-top: 12px; }
+#player-maps-details ul, #player-history-games ul { padding-inline-start: 16px; }
+#player-history-games h4 { margin: 8px 0 4px; }
+#player-history-games ul { list-style: none; padding: 0; margin: 0; }
+#player-history-games li { padding: 4px 0; }
+#friends-list { list-style: none; padding: 0; }
+#friends-list li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.versus-live :is(#online-count, #friends-open), .invited :is(#online-count, #friends-open) { display: none; }

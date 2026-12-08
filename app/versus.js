@@ -28,6 +28,7 @@ function installVersus(game) {
 
   function updateResult(data) {
     if (data.ended || data.setup || data.winner === null) {
+      get('rematch-actions').hidden = true;
       if (result.open) result.close();
       return;
     }
@@ -37,14 +38,17 @@ function installVersus(game) {
     get('versus-result-title').textContent = won ? 'You won!' : data.player.gaveUp ? 'You forfeited' : 'Your opponent won';
     const ownTime = data.player.finishedAt === null ? '' :
       'Your time ' + ((data.player.finishedAt - data.start) / 1000).toFixed(2) + ' s · ' + data.player.moves + ' jumps · ';
-    get('versus-result-text').textContent = ownTime + (data.complete
-      ? 'You ' + data.scores[data.player.id] + ' : ' + data.scores[1 - data.player.id] + ' Opponent' +
-        (data.seriesOver ? ' · Series complete' : '')
-      : 'Your opponent can still finish.');
+    get('versus-result-text').textContent = [ownTime.replace(/ · $/, ''), data.complete ? '' : 'Your opponent can still finish.']
+      .filter(Boolean).join(' · ');
     result.classList.toggle('winner', won);
     get('result-same').hidden = get('result-next').hidden = data.quick || data.departed || ratingPending(data) || !(data.host && data.complete && !data.seriesOver);
     const rematch = get('result-rematch');
-    rematch.hidden = !data.quick || !data.complete || data.departed;
+    get('rematch-actions').hidden = !data.quick || !data.complete;
+    rematch.hidden = data.departed;
+    const opponentName = data.opponent?.name || 'Your opponent';
+    get('rematch-status').textContent = data.departed ? opponentName + ' left the room.'
+      : data.opponentRematch ? opponentName + ' challenged you to a rematch.'
+      : data.rematch ? 'Rematch requested from ' + opponentName + '.' : '';
     rematch.disabled = data.rematch || ratingPending(data);
     rematch.textContent = data.rematch ? 'Waiting for rematch…' : data.opponentRematch ? 'Accept rematch' : 'Rematch';
     const rating = data.rating;
@@ -273,14 +277,15 @@ function installVersus(game) {
     currentMode = mode;
     get('versus-title').textContent = invited ? 'Join race' : 'VERSUS · LIVE RACE';
     modeControls.hidden = invited;
-    privateMode.setAttribute('aria-pressed', String(mode === 'private'));
+    privateMode.setAttribute('aria-expanded', String(mode === 'private'));
     get('versus-host-settings').hidden = invited;
     get('invite-account-controls').hidden = !invited;
     get('versus-setup').hidden = mode !== 'private';
     quickControls.hidden = true;
     get('versus-create').hidden = false;
     get('versus-join').hidden = false;
-    get('versus-score').hidden = true;
+    get('versus-player').hidden = true;
+    get('rematch-actions').hidden = true;
     get('versus-clock').hidden = true;
     for (const id of ['versus-room-setup', 'versus-save-setup', 'versus-cancel-setup', 'versus-setup-note']) get(id).hidden = true;
     get('versus-start').hidden = true;
@@ -377,8 +382,9 @@ function installVersus(game) {
     });
   }
   privateMode.addEventListener('click', () => {
+    const mode = currentMode === 'private' ? null : 'private';
     stop();
-    open('private');
+    open(mode);
   });
   quickButton.addEventListener('click', () => {
     stop();
@@ -537,16 +543,19 @@ async function openPlayerProfile(id, token) {
   const status = document.getElementById('player-status');
   const stats = document.getElementById('player-stats');
   const mapsTitle = document.getElementById('player-maps-title');
+  const mapDetails = document.getElementById('player-maps-details');
+  mapDetails.open = false;
+  mapDetails.hidden = true;
   const maps = document.getElementById('player-maps');
   const history = document.getElementById('player-history');
   const historySize = document.getElementById('player-history-size');
+  window.sprungwerkSocial?.configurePlayer(null);
   history.open = false;
   history.hidden = true;
   title.textContent = 'Player profile';
   status.textContent = 'Loading profile…';
   stats.replaceChildren();
   maps.replaceChildren();
-  mapsTitle.hidden = true;
   if (!dialog.open) dialog.showModal();
   try {
     const response = await fetch('/api/player-profile?id=' + encodeURIComponent(id), {
@@ -573,7 +582,8 @@ async function openPlayerProfile(id, token) {
       line.textContent = label;
       stats.append(line);
     }
-    mapsTitle.hidden = false;
+    mapDetails.hidden = profile.maps.length === 0;
+    window.sprungwerkSocial?.configurePlayer(id);
     mapsTitle.textContent = 'Solo maps at #1 (' + profile.maps.length + ')';
     for (const id of profile.maps) {
       const row = document.createElement('li');
@@ -605,10 +615,24 @@ async function loadRatingHistory(id, size, profileRequest) {
     if (request !== historyRequest || profileRequest !== playerProfileRequest) return;
     if (!response.ok) throw new Error(data.error);
     status.textContent = data.games.length ? 'Most recent ranked games' : 'No ranked games for this size yet.';
+    const dateFormat = new Intl.DateTimeFormat('de-DE', {
+      timeZone: 'Europe/Berlin', year: '2-digit', month: '2-digit', day: '2-digit'
+    });
+    let day = '';
+    let group;
     for (const game of data.games) {
+      const date = dateFormat.format(new Date(game.played_at));
+      if (date !== day) {
+        day = date;
+        const header = document.createElement('h4');
+        header.textContent = day;
+        group = document.createElement('ul');
+        list.append(header, group);
+      }
       const line = document.createElement('li');
-      line.textContent = new Date(game.played_at).toLocaleString() + ' · ' + (game.won ? 'Win' : 'Loss') + ' · ' + game.elo + ' Elo';
-      list.append(line);
+      line.textContent = (game.won ? 'Win' : 'Loss') + ' vs ' + game.opponent_name +
+        ' · ' + game.start_elo + ' Elo vs ' + game.opponent_start_elo + ' Elo';
+      group.append(line);
     }
     const points = data.games.map(game => game.elo).reverse();
     if (points.length < 2) return;
@@ -631,3 +655,155 @@ async function loadRatingHistory(id, size, profileRequest) {
     if (request === historyRequest && profileRequest === playerProfileRequest) status.textContent = error.message;
   }
 }
+
+(function installSocial() {
+  const get = id => document.getElementById(id);
+  const onlineCount = get('online-count');
+  const friendsButton = get('friends-open');
+  const dialog = get('friends-dialog');
+  const list = get('friends-list');
+  const status = get('friends-status');
+  const addFriend = get('player-add-friend');
+  const profileStatus = get('player-friend-status');
+  const invited = new URLSearchParams(location.search).has('room');
+
+  const bytes = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
+  let visitor = bytes.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+  try {
+    const saved = localStorage.getItem('sprungwerk.visitor');
+    if (/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(saved || '')) visitor = saved;
+    else localStorage.setItem('sprungwerk.visitor', visitor);
+  } catch {
+    // A temporary ID still works when storage is disabled.
+  }
+
+  let profileId = null;
+  let friends = [];
+  let refreshId = 0;
+  let friendsRequest = 0;
+
+  async function socialRequest(path, token, body) {
+    const response = await fetch(path, {
+      method: body ? 'POST' : 'GET',
+      headers: {
+        ...(body ? {'Content-Type': 'application/json'} : {}),
+        ...(token ? {Authorization: 'Bearer ' + token} : {})
+      },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(6000)
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+  }
+
+  function paintFriendAction() {
+    const own = window.sprungwerkAccount?.playerId();
+    addFriend.hidden = !profileId || !own || profileId === own;
+    if (addFriend.hidden) return;
+    const state = friends.find(friend => friend.player_id === profileId)?.state;
+    addFriend.textContent = state === 'incoming' ? 'Accept friend request'
+      : state === 'friend' ? 'Friends' : state === 'sent' ? 'Friend request sent' : 'Add friend';
+    addFriend.disabled = state === 'friend' || state === 'sent';
+  }
+
+  function renderFriends() {
+    const count = friends.filter(friend => friend.online).length;
+    friendsButton.textContent = 'Friends · ' + count + ' online';
+    if (!dialog.open) return;
+    status.textContent = friends.length ? count + ' friends online' : 'Add friends from a player profile in the leaderboards.';
+    list.replaceChildren();
+    for (const friend of friends) {
+      const row = document.createElement('li');
+      row.append(playerNameControl({display_name: friend.display_name, account_id: friend.player_id}));
+      const activity = document.createElement('small');
+      activity.textContent = friend.state === 'friend' ? (friend.online ? 'Online' : 'Offline')
+        : friend.state === 'incoming' ? 'Friend request' : 'Request sent';
+      row.append(activity);
+      const operations = friend.state === 'incoming' ? [['Accept', 'accept'], ['Decline', 'remove']]
+        : [[friend.state === 'friend' ? 'Remove' : 'Cancel', 'remove']];
+      for (const [label, operation] of operations) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'secondary';
+        button.textContent = label;
+        button.addEventListener('click', () => void changeFriend(friend.player_id, operation, status, button));
+        row.append(button);
+      }
+      list.append(row);
+    }
+  }
+
+  async function loadFriends(token) {
+    const attempt = ++friendsRequest;
+    const data = await socialRequest('/api/friends', token);
+    if (attempt !== friendsRequest || data.playerId !== window.sprungwerkAccount?.playerId()) return;
+    friends = data.friends;
+    renderFriends();
+    paintFriendAction();
+  }
+
+  async function refreshSocial() {
+    if (document.hidden || invited) return;
+    const attempt = ++refreshId;
+    try {
+      await window.sprungwerkAccountReady;
+      const token = await window.sprungwerkAccount?.accessToken();
+      if (attempt !== refreshId) return;
+      friendsButton.hidden = !token;
+      if (!token) {
+        friends = [];
+        friendsRequest++;
+        paintFriendAction();
+      }
+      const data = await socialRequest('/api/versus', token, {action: 'presence', visitor});
+      if (attempt !== refreshId) return;
+      onlineCount.textContent = data.online + (data.online === 1 ? ' player online' : ' players online');
+      onlineCount.hidden = false;
+      if (token) await loadFriends(token);
+    } catch (error) {
+      if (attempt === refreshId && dialog.open) status.textContent = error.message || 'Friends are currently unavailable.';
+    }
+  }
+
+  async function changeFriend(player, operation, feedback, button) {
+    button.disabled = true;
+    try {
+      const token = await window.sprungwerkAccount?.accessToken();
+      if (!token) throw new Error('Log in to add friends.');
+      await socialRequest('/api/versus', token, {action: 'friend', player, operation});
+      await loadFriends(token);
+      if (feedback === profileStatus && profileId === player) {
+        feedback.textContent = operation === 'accept' ? 'Friend request accepted.' : 'Friend request sent.';
+      }
+    } catch (error) {
+      if (feedback !== profileStatus || profileId === player) feedback.textContent = error.message;
+    } finally {
+      if (button === addFriend) paintFriendAction();
+      else button.disabled = false;
+    }
+  }
+
+  window.sprungwerkSocial = {
+    configurePlayer(id) {
+      profileId = id;
+      profileStatus.textContent = '';
+      paintFriendAction();
+    }
+  };
+
+  addFriend.addEventListener('click', () => {
+    if (!profileId) return;
+    const incoming = friends.some(friend => friend.player_id === profileId && friend.state === 'incoming');
+    void changeFriend(profileId, incoming ? 'accept' : 'request', profileStatus, addFriend);
+  });
+  friendsButton.addEventListener('click', () => {
+    if (!dialog.open) dialog.showModal();
+    renderFriends();
+    void refreshSocial();
+  });
+  window.addEventListener('sprungwerk-user-change', () => void refreshSocial());
+  document.addEventListener('visibilitychange', () => void refreshSocial());
+  setInterval(() => void refreshSocial(), 30_000);
+  void refreshSocial();
+})();

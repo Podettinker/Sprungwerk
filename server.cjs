@@ -18,6 +18,47 @@ const types = {
 };
 
 function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseSecretKey} = {}) {
+  const presence = new Map();
+  const presenceLifetime = 90_000;
+  const uuidPattern = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+
+  function activePresence() {
+    const now = Date.now();
+    const online = new Set();
+    for (const [visitor, entry] of presence) {
+      if (now - entry.at > presenceLifetime) presence.delete(visitor);
+      else online.add(entry.account || visitor);
+    }
+    return online;
+  }
+
+  async function handlePresence(data, req) {
+    if (typeof data.visitor !== 'string' || !uuidPattern.test(data.visitor)) return [400, {error: 'Invalid visitor ID.'}];
+    const identity = req.headers.authorization ? await verifiedIdentity(req) : null;
+    activePresence();
+    if (presence.size < 20_000 || presence.has(data.visitor)) {
+      presence.set(data.visitor, {account: identity?.id, at: Date.now()});
+    }
+    return [200, {online: activePresence().size}];
+  }
+
+  async function friendRequest(data, req) {
+    if (typeof data.player !== 'string' || !uuidPattern.test(data.player) ||
+        !['request', 'accept', 'remove'].includes(data.operation)) return [400, {error: 'Invalid friend request.'}];
+    const identity = await verifiedIdentity(req);
+    if (identity.error) return [identity.status, {error: identity.error}];
+    try {
+      const name = typeof identity.user_metadata?.display_name === 'string'
+        ? identity.user_metadata.display_name.trim().slice(0, 24) : '';
+      const changed = await ratingsRequest('rpc/sprungwerk_friend_action', {
+        p_account: identity.id, p_other: data.player, p_name: name || 'Player', p_action: data.operation
+      });
+      return changed ? [200, {ok: true}] : [409, {error: 'This friendship could not be changed.'}];
+    } catch {
+      return [503, {error: 'Friends are currently unavailable.'}];
+    }
+  }
+
   const rooms = new Map();
   const searches = new Map();
   const dailyRuns = new Map();
@@ -207,9 +248,11 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const match = room.ratingMatch;
     const settle = async attempt => {
       try {
-        match.rating = await ratingsRequest('rpc/sprungwerk_rate_size_match', {
+        match.rating = await ratingsRequest('rpc/sprungwerk_record_size_match', {
           p_match: match.id, p_winner: winner.id, p_loser: loser.id,
-          p_winner_name: winner.name, p_loser_name: loser.name, p_size: room.size
+          p_winner_name: winner.name, p_loser_name: loser.name, p_size: room.size,
+          p_winner_start_elo: room.startElos?.[playerId] ?? null,
+          p_loser_start_elo: room.startElos?.[1 - playerId] ?? null
         });
         (winner.elos ??= {})[room.size] = {elo: match.rating.winnerRating};
         (loser.elos ??= {})[room.size] = {elo: match.rating.loserRating};
@@ -370,6 +413,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     room.patrol = room.patrols[room.piece];
     room.patrolTick = -1;
     room.start = now + 3000;
+    room.startElos = room.profiles.map(profile => profile.elo);
     room.round++;
     room.revision++;
   }
@@ -456,6 +500,8 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
 
   async function handle(data, req) {
     const {action, code, token} = data;
+    if (action === 'presence') return handlePresence(data, req);
+    if (action === 'friend') return friendRequest(data, req);
     if (['daily-start', 'daily-finish', 'solo-start', 'solo-finish'].includes(action)) return handleTimedRun(data, req);
     if (['quick-search', 'quick-guest', 'quick-state', 'quick-cancel'].includes(action)) return handleSearch(data, req);
     if (action === 'create') {
@@ -598,6 +644,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       room.round++;
       room.revision++;
       room.start = now + 3000;
+      room.startElos = room.profiles.map(profile => profile.elo);
       room.patrolTick = -1;
       room.winner = null;
       room.stopAt = null;
@@ -640,6 +687,18 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const path = url.pathname;
     if (path === '/healthz' && (req.method === 'GET' || req.method === 'HEAD')) {
       return respond(res, 200, {ok: true});
+    }
+    if (path === '/api/friends' && req.method === 'GET') {
+      const identity = await verifiedIdentity(req);
+      if (identity.error) return respond(res, identity.status, {error: identity.error});
+      try {
+        const online = activePresence();
+        const friends = (await ratingsRequest('rpc/sprungwerk_friend_list', {p_account: identity.id}))
+          .map(friend => ({...friend, online: friend.state === 'friend' && online.has(friend.player_id)}));
+        return respond(res, 200, {friends, playerId: identity.id});
+      } catch {
+        return respond(res, 503, {error: 'Friends are currently unavailable.'});
+      }
     }
     if (path === '/api/account-achievements' && req.method === 'GET') {
       const identity = await verifiedIdentity(req);
@@ -728,7 +787,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
         return respond(res, 400, {error: 'Invalid player or map size.'});
       }
       try {
-        const games = await ratingsRequest('rpc/sprungwerk_player_history', {p_account: id, p_size: size});
+        const games = await ratingsRequest('rpc/sprungwerk_player_game_history', {p_account: id, p_size: size});
         return respond(res, 200, {games});
       } catch {
         return respond(res, 503, {error: 'Rating history is unavailable.'});
