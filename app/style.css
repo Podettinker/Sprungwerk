@@ -232,6 +232,7 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #solo-start-form #solo-hints { width: auto; margin: 0; }
 
 .top { flex-wrap: wrap; column-gap: 18px; row-gap: 7px; }
+#game-home { display: none; }
 .top-nav { display: flex; flex-wrap: wrap; gap: 5px; }
 .top-nav .secondary[aria-current="page"] { color: var(--lime); border-color: #9cbe63; }
 #account-elo, #versus-opponent, #account-profile-elo { color: var(--lime); font-size: .86rem; font-weight: 700; }
@@ -378,9 +379,8 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
     margin-inline: auto;
   }
   .solo-live .top { min-height: 0; padding: 5px 8px; }
-  .solo-live .top :is(.brand, .top-actions) { display: none; }
-  .solo-live .top-nav { width: 100%; }
-  .solo-live .top-nav .secondary { padding: 5px 7px; }
+  :is(.solo-live, .versus-live) .top :is(.brand, .top-nav, .top-actions) { display: none; }
+  :is(.solo-live, .versus-live) #game-home { display: inline-flex; padding: 5px 9px; }
   .solo-live .arena-head { padding-block: 4px; }
   .solo-live :is(.clock, #medal-panel, #ghost-panel, .help) { margin-inline: 8px; }
   body.versus-live { display: block; height: auto; overflow: visible; }

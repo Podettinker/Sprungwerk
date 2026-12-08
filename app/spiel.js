@@ -918,7 +918,7 @@ if (typeof document !== 'undefined') {
     get('new').hidden = true;
   }
 
-  get('home-link').addEventListener('click', event => {
+  function goHome(event) {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     if (versusController.invited) {
       if (!versusController.leave()) event.preventDefault();
@@ -926,7 +926,15 @@ if (typeof document !== 'undefined') {
     }
     event.preventDefault();
     showSetup('solo');
-  });
+    const url = new URL(location.href);
+    if (url.searchParams.has('map')) {
+      url.searchParams.delete('map');
+      history.replaceState(history.state, '', url);
+    }
+    window.scrollTo(0, 0);
+  }
+  get('home-link').addEventListener('click', goHome);
+  get('game-home').addEventListener('click', goHome);
   get('solo-nav').addEventListener('click', () => {if (currentMode !== 'solo' || get('solo-setup').hidden) showSetup('solo');});
   get('daily-toggle').addEventListener('click', () => {if (currentMode !== 'daily' || get('daily-setup').hidden) showSetup('daily');});
   get('solo-start-form').addEventListener('submit', event => {
