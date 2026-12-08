@@ -25,6 +25,8 @@ window.sprungwerkAccountReady = (async function installAccount() {
   const signedIn = get('account-signed-in');
   const profile = get('account-profile');
   const settings = get('account-settings');
+  const statistics = get('account-statistics');
+  const backToProfile = get('account-back-to-profile');
   const registration = get('account-register');
   const choices = get('account-choices');
   const loginChoice = get('account-show-login');
@@ -48,11 +50,13 @@ window.sprungwerkAccountReady = (async function installAccount() {
     signedIn.hidden = !user;
     profile.hidden = accountView !== 'profile';
     settings.hidden = accountView !== 'settings';
+    statistics.hidden = accountView !== 'statistics';
     login.hidden = Boolean(user) || registering;
     registration.hidden = Boolean(user) || !registering;
     loginChoice.setAttribute('aria-pressed', String(!registering));
     registerChoice.setAttribute('aria-pressed', String(registering));
-    get('account-title').textContent = user ? (profile.hidden ? 'Settings' : 'Your profile') : registering ? 'Create account' : 'Log in';
+    get('account-title').textContent = user ? {profile: 'Your profile', settings: 'Settings', statistics: 'Player statistics'}[accountView]
+      : registering ? 'Create account' : 'Log in';
   }
 
   let eloRequest = 0;
@@ -70,7 +74,7 @@ window.sprungwerkAccountReady = (async function installAccount() {
       if (!response.ok || !elos) throw new Error();
       renderSizeRatings(ratings, elos);
       stats.hidden = !playerId;
-      stats.onclick = () => void openPlayerProfile(playerId, sessionToken);
+      stats.onclick = () => showStatistics(playerId, stats);
     } catch {
       if (attempt === eloRequest && user?.id === accountId) ratings.textContent = 'Ratings unavailable.';
     }
@@ -187,7 +191,7 @@ window.sprungwerkAccountReady = (async function installAccount() {
         first.textContent = firstPlaces;
         if (firstPlaces > 0 && playerId) {
           maps.hidden = false;
-          maps.onclick = () => void openPlayerProfile(playerId);
+          maps.onclick = () => showStatistics(playerId, maps);
         }
       }
     } catch {
@@ -210,6 +214,19 @@ window.sprungwerkAccountReady = (async function installAccount() {
       void loadAchievements();
       if (sessionToken) void loadElo(sessionToken, user.id);
     }
+  }
+
+  function showStatistics(playerId, source) {
+    statistics.append(get('player-profile-content'));
+    openAccount('statistics');
+    dialog.scrollTop = 0;
+    backToProfile.focus();
+    backToProfile.onclick = () => {
+      accountView = 'profile';
+      renderAccountMode();
+      source.focus();
+    };
+    void renderPlayerProfile(playerId, {token: sessionToken, showMaps: source.id === 'profile-map-list'});
   }
 
   function finishLogin() {

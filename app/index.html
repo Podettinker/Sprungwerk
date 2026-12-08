@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.14.1">
-<script src="qrcode.js?v=3.14.1" defer></script>
-<script src="supabase.js?v=3.14.1" defer></script>
-<script src="account.js?v=3.14.1" defer></script>
-<script src="versus.js?v=3.14.1" defer></script>
-<script src="spiel.js?v=3.14.1" defer></script>
+<link rel="stylesheet" href="style.css?v=3.14.2">
+<script src="qrcode.js?v=3.14.2" defer></script>
+<script src="supabase.js?v=3.14.2" defer></script>
+<script src="account.js?v=3.14.2" defer></script>
+<script src="versus.js?v=3.14.2" defer></script>
+<script src="spiel.js?v=3.14.2" defer></script>
 </head>
 <body>
 <header class="top">
@@ -324,6 +324,9 @@
           <button id="profile-map-list" class="secondary" type="button" hidden>View my #1 maps</button>
         </section>
       </div>
+      <section id="account-statistics" hidden>
+        <button id="account-back-to-profile" class="secondary" type="button">Back to profile</button>
+      </section>
       <div id="account-settings" hidden>
         <p id="account-identity"></p>
         <form id="account-name-form" class="account-form">
@@ -385,27 +388,29 @@
       <h2 id="player-title">Player profile</h2>
       <form method="dialog"><button class="secondary" aria-label="Close player profile">×</button></form>
     </div>
-    <p id="player-status" role="status"></p>
-    <div id="player-stats"></div>
-    <details id="player-history" hidden>
-      <summary>Rating history</summary>
-      <p id="player-history-chart-status" role="status"></p>
-      <canvas id="player-history-chart" width="420" height="180" hidden role="img"
-        aria-label="Elo by date for Small, Medium, Large and Very large" aria-describedby="player-history-legend"></canvas>
-      <ul id="player-history-legend" hidden></ul>
-      <label>Game list by map size
-        <select id="player-history-size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="extra">Very large</option></select>
-      </label>
-      <p id="player-history-status" role="status"></p>
-      <div id="player-history-games"></div>
-    </details>
-    <details id="player-maps-details" hidden>
-      <summary id="player-maps-title">Solo maps at #1</summary>
-      <ul id="player-maps"></ul>
-    </details>
-    <button id="player-challenge" class="secondary" type="button" hidden>Challenge</button>
-    <button id="player-add-friend" class="secondary" type="button" hidden>Add friend</button>
-    <p id="player-friend-status" role="status"></p>
+    <div id="player-profile-content">
+      <p id="player-status" role="status"></p>
+      <div id="player-stats"></div>
+      <details id="player-history" hidden>
+        <summary>Rating history</summary>
+        <p id="player-history-chart-status" role="status"></p>
+        <canvas id="player-history-chart" width="420" height="180" hidden role="img"
+          aria-label="Elo by date for Small, Medium, Large and Very large" aria-describedby="player-history-legend"></canvas>
+        <ul id="player-history-legend" hidden></ul>
+        <label>Game list by map size
+          <select id="player-history-size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="extra">Very large</option></select>
+        </label>
+        <p id="player-history-status" role="status"></p>
+        <div id="player-history-games"></div>
+      </details>
+      <details id="player-maps-details" hidden>
+        <summary id="player-maps-title">Solo maps at #1</summary>
+        <ul id="player-maps"></ul>
+      </details>
+      <button id="player-challenge" class="secondary" type="button" hidden>Challenge</button>
+      <button id="player-add-friend" class="secondary" type="button" hidden>Add friend</button>
+      <p id="player-friend-status" role="status"></p>
+    </div>
   </dialog>
   <aside id="invite-notice" hidden aria-label="Race invitation">
     <span id="invite-notice-text" role="status"></span>

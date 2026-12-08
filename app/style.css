@@ -360,7 +360,7 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 .player-link { border: 0; background: none; padding: 0; color: var(--lime); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
 :is(#player-dialog, #friends-dialog) { width: min(475px, calc(100vw - 32px)); max-height: 85dvh; padding: 18px; border: 1px solid #75946a; border-radius: 14px; background: #1b2b20; color: var(--ink); }
 :is(#player-dialog, #friends-dialog)::backdrop { background: #111911d9; }
-#player-dialog a { color: var(--lime); }
+#player-profile-content a { color: var(--lime); }
 .player-ratings { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .player-ratings dd { margin: 0; }
 #player-history-chart { width: 100%; max-width: 420px; }
@@ -378,7 +378,7 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #versus #versus-result .versus-actions { gap: 5px; }
 #rematch-status, #online-count { color: var(--muted); font-size: .8rem; }
 #versus-private-mode[aria-expanded="true"] { border-color: var(--lime); }
-#player-maps-details, #player-add-friend, #player-challenge { margin-top: 12px; }
+#account-statistics, #player-maps-details, #player-add-friend, #player-challenge { margin-top: 12px; }
 #player-maps-details ul, #player-history-games ul { padding-inline-start: 16px; }
 #player-history-games h4 { margin: 8px 0 4px; }
 #player-history-games ul { list-style: none; padding: 0; margin: 0; }
