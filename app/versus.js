@@ -776,7 +776,13 @@ function installRatingHistory(id, sizePicker, profileRequest) {
   const status = get('friends-status');
   const addFriend = get('player-add-friend');
   const profileStatus = get('player-friend-status');
-  const invited = new URLSearchParams(location.search).has('room');
+  const notice = get('invite-notice');
+  const noticeText = get('invite-notice-text');
+  const dismissedNotices = new Set();
+  let activeNotice = null;
+  let nextPresenceAt = 0;
+  let presenceToken;
+  let refreshing = false;
 
   const bytes = Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('');
   let visitor = bytes.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
@@ -792,12 +798,12 @@ function installRatingHistory(id, sizePicker, profileRequest) {
   let friends = [];
   let invitations = [];
   let hostRoom = null;
-  let refreshId = 0;
   let friendsRequest = 0;
 
   async function socialRequest(path, token, body) {
     const response = await fetch(path, {
       method: body ? 'POST' : 'GET',
+      cache: 'no-store',
       headers: {
         ...(body ? {'Content-Type': 'application/json'} : {}),
         ...(token ? {Authorization: 'Bearer ' + token} : {})
@@ -820,7 +826,25 @@ function installRatingHistory(id, sizePicker, profileRequest) {
     addFriend.disabled = state === 'friend' || state === 'sent';
   }
 
+  function renderNotice() {
+    activeNotice = invitations.find(invite => !dismissedNotices.has(invite.code)) ?? null;
+    notice.hidden = !activeNotice || dialog.open;
+    const message = activeNotice ? activeNotice.name + ' challenged you to a race.' : '';
+    if (noticeText.textContent !== message) noticeText.textContent = message;
+  }
+
+  get('invite-notice-close').addEventListener('click', () => {
+    if (activeNotice) dismissedNotices.add(activeNotice.code);
+    renderNotice();
+  });
+  get('invite-notice-view').addEventListener('click', () => {
+    if (activeNotice) dismissedNotices.add(activeNotice.code);
+    openFriends();
+  });
+  dialog.addEventListener('close', renderNotice);
+
   function renderFriends() {
+    renderNotice();
     const count = friends.filter(friend => friend.online).length;
     const requests = friends.filter(friend => friend.state === 'incoming').length;
     const notices = [
@@ -887,33 +911,45 @@ function installRatingHistory(id, sizePicker, profileRequest) {
     const attempt = ++friendsRequest;
     const data = await socialRequest('/api/friends', token);
     if (attempt !== friendsRequest || data.playerId !== window.sprungwerkAccount?.playerId()) return;
+    const nextInvites = data.invitations || [];
+    const changed = JSON.stringify([friends, invitations]) !== JSON.stringify([data.friends, nextInvites]);
     friends = data.friends;
-    invitations = data.invitations || [];
-    renderFriends();
+    invitations = nextInvites;
+    if (changed) renderFriends();
     paintFriendAction();
   }
 
   async function refreshSocial() {
-    if (document.hidden || invited) return;
-    const attempt = ++refreshId;
+    if (document.hidden || refreshing) return;
+    refreshing = true;
     try {
       await window.sprungwerkAccountReady;
       const token = await window.sprungwerkAccount?.accessToken();
-      if (attempt !== refreshId) return;
       friendsButton.hidden = !token;
-      if (!token) {
+      if (!token && (friends.length || invitations.length)) {
         friends = [];
         invitations = [];
         friendsRequest++;
+        renderFriends();
         paintFriendAction();
       }
-      const data = await socialRequest('/api/versus', token, {action: 'presence', visitor});
-      if (attempt !== refreshId) return;
-      onlineCount.textContent = data.online + (data.online === 1 ? ' player online' : ' players online');
-      onlineCount.hidden = false;
-      if (token) await loadFriends(token);
+      const tasks = token ? [loadFriends(token)] : [];
+      if (token !== presenceToken || Date.now() >= nextPresenceAt) {
+        tasks.push(socialRequest('/api/versus', token, {action: 'presence', visitor}).then(data => {
+          presenceToken = token;
+          nextPresenceAt = Date.now() + 30_000;
+          onlineCount.textContent = data.online + (data.online === 1 ? ' player online' : ' players online');
+          onlineCount.hidden = false;
+        }));
+      }
+      const results = await Promise.allSettled(tasks);
+      if (token && dialog.open && results[0]?.status === 'rejected') {
+        status.textContent = results[0].reason.message || 'Friends are currently unavailable.';
+      }
     } catch (error) {
-      if (attempt === refreshId && dialog.open) status.textContent = error.message || 'Friends are currently unavailable.';
+      if (dialog.open) status.textContent = error.message || 'Friends are currently unavailable.';
+    } finally {
+      refreshing = false;
     }
   }
 
@@ -985,6 +1021,8 @@ function installRatingHistory(id, sizePicker, profileRequest) {
   friendsButton.addEventListener('click', () => openFriends());
   window.addEventListener('sprungwerk-user-change', () => void refreshSocial());
   document.addEventListener('visibilitychange', () => void refreshSocial());
-  setInterval(() => void refreshSocial(), 15_000);
+  window.addEventListener('focus', () => void refreshSocial());
+  window.addEventListener('pageshow', () => void refreshSocial());
+  setInterval(() => void refreshSocial(), 5000);
   void refreshSocial();
 })();

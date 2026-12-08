@@ -544,6 +544,29 @@ if (typeof document !== 'undefined') {
     }
   }
 
+  const mobileBoard = get('board');
+  const portraitGame = matchMedia('(max-width: 760px) and (orientation: portrait)');
+  const visualArea = window.visualViewport;
+
+  function fitMobileBoard() {
+    if (!portraitGame.matches || !mobileBoard.getClientRects().length) return;
+    if (visualArea && visualArea.scale !== 1) return;
+    const viewportHeight = visualArea?.height ?? window.innerHeight;
+    // Use the board's document position so scrolling to scores cannot resize it.
+    const top = mobileBoard.getBoundingClientRect().top + window.scrollY;
+    const available = Math.max(0, Math.floor(viewportHeight - top - 4)) + 'px';
+    if (mobileBoard.style.getPropertyValue('--visible-board-height') !== available) {
+      mobileBoard.style.setProperty('--visible-board-height', available);
+    }
+  }
+
+  const boardLayout = new ResizeObserver(fitMobileBoard);
+  for (const selector of ['.top', '#versus', '.clock', '.arena-head', '.board-frame']) {
+    boardLayout.observe(document.querySelector(selector));
+  }
+  window.addEventListener('resize', fitMobileBoard);
+  visualArea?.addEventListener('resize', fitMobileBoard);
+
   function render(focusCell) {
     const hints = versus ? versusHints : soloHintsEnabled();
     get('course').textContent = versus ? 'Live race' : daily ? 'Daily race' : '';

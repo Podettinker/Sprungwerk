@@ -371,7 +371,19 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
   :is(.solo-live, .versus-live) main { width: 100%; }
   :is(.solo-live, .versus-live) .arena { border-inline: 0; border-radius: 0; }
   :is(.solo-live, .versus-live) .board-frame { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
-  :is(.solo-live, .versus-live) .board { width: 100%; max-width: none; }
+  :is(.solo-live, .versus-live) .board {
+    width: 100%;
+    max-width: none;
+    max-height: max(calc(var(--rows) * 16px), var(--visible-board-height, 100dvh));
+  }
+  .solo-live .top { min-height: 0; padding: 5px 8px; }
+  .solo-live .top :is(.brand, .top-actions) { display: none; }
+  .solo-live .top-nav { width: 100%; }
+  .solo-live .top-nav .secondary { padding: 5px 7px; }
+  .solo-live .arena-head { padding-block: 4px; }
+  :is(.solo-live, .versus-live) .piece {
+    font-size: clamp(10px, min(calc(70cqw / var(--columns)), calc(var(--visible-board-height, 100dvh) * .8 / var(--rows))), 43px);
+  }
   .solo-live :is(.clock, #medal-panel, #ghost-panel, .help) { margin-inline: 8px; }
   body.versus-live { display: block; height: auto; overflow: visible; }
   .versus-live main { display: block; }
@@ -395,3 +407,13 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #friends-invites a { text-decoration: none; }
 #versus-invite > button:first-child { margin-top: 6px; }
 #versus-series { font-size: .82rem; color: var(--muted); }
+
+#invite-notice {
+  position: fixed; z-index: 12; inset: 8px 8px auto auto;
+  max-width: min(390px, calc(100vw - 16px)); padding: 8px;
+  display: flex; align-items: center; gap: 6px; border-radius: 10px;
+  border: 1px solid #75946a; background: #1b2b20; color: var(--lime);
+  box-shadow: 0 4px 18px #0008; font-size: .83rem;
+}
+#invite-notice[hidden] { display: none; }
+#invite-notice .secondary { padding: 4px 8px; }
