@@ -654,22 +654,42 @@ async function renderPlayerProfile(id, {token, title, showMaps = false} = {}) {
     if (!response.ok) throw new Error(profile.error);
     if (title) title.textContent = profile.display_name;
     status.textContent = '';
+    const ratingCard = document.createElement('section');
+    ratingCard.className = 'profile-stats';
+    const ratingTitle = document.createElement('h3');
+    ratingTitle.textContent = 'Elo by map size';
     const ratings = document.createElement('dl');
     ratings.className = 'player-ratings';
     renderSizeRatings(ratings, profile.elos);
-    stats.append(ratings);
+    ratingCard.append(ratingTitle, ratings);
+
+    const achievementCard = document.createElement('section');
+    achievementCard.className = 'profile-stats';
+    const achievementTitle = document.createElement('h3');
+    achievementTitle.textContent = 'Online achievements';
+    const achievements = document.createElement('dl');
+    for (const [label, value, medal] of [
+      ['Gold', profile.gold, 'profile-gold'],
+      ['Silver', profile.silver, 'profile-silver'],
+      ['Bronze', profile.bronze, 'profile-bronze'],
+      ['Daily first places', profile.daily_first_places, '']
+    ]) {
+      const entry = document.createElement('div');
+      entry.className = medal;
+      const term = document.createElement('dt');
+      term.textContent = label;
+      const count = document.createElement('dd');
+      count.textContent = value;
+      entry.append(term, count);
+      achievements.append(entry);
+    }
+    achievementCard.append(achievementTitle, achievements);
+    stats.append(ratingCard, achievementCard);
+
     history.hidden = false;
     const loadHistory = installRatingHistory(id, historySize, request);
     history.ontoggle = () => { if (history.open) void loadHistory(); };
     historySize.onchange = () => void loadHistory();
-    for (const label of [
-      'Online medals · ' + profile.gold + ' Gold · ' + profile.silver + ' Silver · ' + profile.bronze + ' Bronze',
-      'Daily first places · ' + profile.daily_first_places
-    ].filter(Boolean)) {
-      const line = document.createElement('p');
-      line.textContent = label;
-      stats.append(line);
-    }
     mapDetails.hidden = profile.maps.length === 0;
     window.sprungwerkSocial?.configurePlayer(id);
     mapsTitle.textContent = 'Solo maps at #1 (' + profile.maps.length + ')';
