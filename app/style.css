@@ -361,8 +361,9 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 :is(#player-dialog, #friends-dialog) { width: min(475px, calc(100vw - 32px)); max-height: 85dvh; padding: 18px; border: 1px solid #75946a; border-radius: 14px; background: #1b2b20; color: var(--ink); }
 :is(#player-dialog, #friends-dialog)::backdrop { background: #111911d9; }
 #player-profile-content a { color: var(--lime); }
-.player-ratings { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-.player-ratings dd { margin: 0; }
+.profile-stats .player-ratings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#player-stats { display: grid; gap: 8px; }
+#player-profile-content details > summary { font-weight: 650; }
 #player-history-chart { width: 100%; max-width: 420px; }
 #player-history-games { max-height: 12rem; overflow: auto; }
 #player-history select, #leaderboard-size { margin: 6px; background: var(--bg); color: var(--ink); }
