@@ -417,5 +417,4 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #invite-notice .secondary { padding: 4px 8px; }
 
 #versus-ready-status { color: var(--muted); font-size: .82rem; }
-#versus-next-course:not([hidden]) { display: flex; align-items: center; gap: 5px; font-size: .82rem; }
-#versus-start[aria-pressed="true"] { border-color: var(--lime); }
+:is(#versus-start, #versus-same-map)[aria-pressed="true"] { border-color: var(--lime); }
