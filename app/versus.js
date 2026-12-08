@@ -341,7 +341,7 @@ function installVersus(game) {
     if (panel.hidden) {
       get('versus-size').value = get('size').value;
       get('versus-hints').checked = get('hints-toggle').getAttribute('aria-pressed') === 'true';
-      open();
+      open('private');
     }
   });
   get('versus-leave').addEventListener('click', leave);
@@ -390,7 +390,19 @@ function installVersus(game) {
     await request('quick-search', {size}, token);
   }
 
-  for (const button of modeControls.querySelectorAll('[data-match-mode]')) {
+  const homeModeButtons = get('home-screen').querySelectorAll('[aria-controls^="home-"][aria-expanded]');
+  for (const button of homeModeButtons) {
+    button.addEventListener('click', () => {
+      const expand = button.getAttribute('aria-expanded') === 'false';
+      for (const choice of homeModeButtons) {
+        const selected = choice === button && expand;
+        choice.setAttribute('aria-expanded', String(selected));
+        get(choice.getAttribute('aria-controls')).hidden = !selected;
+      }
+    });
+  }
+
+  for (const button of document.querySelectorAll('[data-match-mode]')) {
     button.addEventListener('click', () => {
       const {matchMode, size} = button.dataset;
       stop();
@@ -500,10 +512,12 @@ function installVersus(game) {
   leaderboardSize.addEventListener('change', () => void showLeaderboard('elo'));
   let leaderboardRequest = 0;
   const leaderboardModes = get('leaderboard-modes');
-  get('leaderboard-open').addEventListener('click', () => {
+  get('home-leaderboards').addEventListener('click', event => {
+    const mode = event.target.closest('button[data-board]')?.dataset.board;
+    if (!mode) return;
     const board = get('leaderboard-dialog');
     if (!board.open) board.showModal();
-    void showLeaderboard('elo');
+    void showLeaderboard(mode);
   });
   leaderboardModes.addEventListener('click', event => {
     const mode = event.target.closest('button[data-board]')?.dataset.board;

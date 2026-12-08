@@ -7,23 +7,17 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.13.2">
-<script src="qrcode.js?v=3.13.2" defer></script>
-<script src="supabase.js?v=3.13.2" defer></script>
-<script src="account.js?v=3.13.2" defer></script>
-<script src="versus.js?v=3.13.2" defer></script>
-<script src="spiel.js?v=3.13.2" defer></script>
+<link rel="stylesheet" href="style.css?v=3.14.0">
+<script src="qrcode.js?v=3.14.0" defer></script>
+<script src="supabase.js?v=3.14.0" defer></script>
+<script src="account.js?v=3.14.0" defer></script>
+<script src="versus.js?v=3.14.0" defer></script>
+<script src="spiel.js?v=3.14.0" defer></script>
 </head>
 <body>
 <header class="top">
   <a class="brand" id="home-link" href="/" aria-label="Sprungwerk home"><span aria-hidden="true">♞</span> SPRUNGWERK</a>
   <a id="game-home" class="secondary" href="/">Home</a>
-  <nav class="top-nav" aria-label="Game modes">
-    <button id="solo-nav" class="secondary" type="button" aria-current="page">Solo</button>
-    <button id="versus-toggle" class="secondary" type="button">Versus</button>
-    <button id="daily-toggle" class="secondary" type="button">Daily race</button>
-    <button id="leaderboard-open" class="secondary" type="button">Leaderboard</button>
-  </nav>
   <div class="top-actions">
     <small id="online-count" hidden></small>
     <button id="friends-open" class="secondary" type="button" hidden>Friends</button>
@@ -31,38 +25,69 @@
   </div>
 </header>
 <main>
-  <section class="intro">
-    <h1>Sprungwerk</h1>
-    <p>Capture all the pawns and reach the flag as fast as you can.</p>
-  </section>
-  <section id="solo-setup" class="panel mode-setup" aria-labelledby="solo-title" hidden>
-    <h2 id="solo-title">Solo courses</h2>
-    <form id="solo-start-form" class="versus-actions">
-      <div class="size-buttons" role="group" aria-label="Start a course by size">
-        <button class="secondary" type="submit" value="small">Small</button>
-        <button class="secondary" type="submit" value="medium">Medium</button>
-        <button class="secondary" type="submit" value="large">Large</button>
-        <button class="secondary" type="submit" value="extra">Very large</button>
-      </div>
-    </form>
-    <details id="solo-map-options">
-      <summary>Load by map ID</summary>
-      <form id="solo-map-form" class="versus-actions">
-        <label for="solo-map-id">Map ID</label>
-        <input id="solo-map-id" placeholder="v1-medium-42" required maxlength="24" autocomplete="off" spellcheck="false">
-        <button class="secondary">Load map</button>
-      </form>
-    </details>
-  </section>
-  <section id="daily-setup" class="panel mode-setup" aria-labelledby="daily-title" hidden>
-    <h2 id="daily-title">Daily race</h2>
-    <p id="daily-date"></p>
-    <p id="daily-status" role="status" hidden></p>
-    <div class="versus-actions">
-      <button id="daily-ranked" class="secondary" type="button">Start daily race</button>
-      <button id="daily-board-open" class="secondary" type="button">Daily leaderboard</button>
+  <div id="home-screen" hidden>
+    <section class="intro">
+      <h1>Sprungwerk</h1>
+      <p>Capture all the pawns and reach the flag as fast as you can.</p>
+    </section>
+    <div class="home-grid">
+      <section id="solo-setup" class="panel mode-setup" aria-labelledby="solo-title">
+        <h2 id="solo-title">Solo courses</h2>
+        <form id="solo-start-form" class="versus-actions">
+          <div class="size-buttons" role="group" aria-label="Start a course by size">
+            <button class="secondary" type="submit" value="small">Small</button>
+            <button class="secondary" type="submit" value="medium">Medium</button>
+            <button class="secondary" type="submit" value="large">Large</button>
+            <button class="secondary" type="submit" value="extra">Very large</button>
+          </div>
+        </form>
+        <details id="solo-map-options">
+          <summary>Load by map ID</summary>
+          <form id="solo-map-form" class="versus-actions">
+            <label for="solo-map-id">Map ID</label>
+            <input id="solo-map-id" placeholder="v1-medium-42" required maxlength="24" autocomplete="off" spellcheck="false">
+            <button class="secondary">Load map</button>
+          </form>
+        </details>
+      </section>
+      <section class="panel mode-setup" aria-labelledby="home-versus-title">
+        <h2 id="home-versus-title">Versus</h2>
+        <div class="home-actions home-actions-three">
+          <button class="secondary" type="button" aria-expanded="false" aria-controls="home-ranked-sizes">Ranked</button>
+          <button class="secondary" type="button" aria-expanded="false" aria-controls="home-casual-sizes">Quick play</button>
+          <button id="versus-toggle" class="secondary" type="button">Private room</button>
+        </div>
+        <div id="home-ranked-sizes" class="size-buttons" role="group" aria-label="Ranked map size" hidden>
+          <button class="secondary" type="button" data-match-mode="ranked" data-size="small">Small</button>
+          <button class="secondary" type="button" data-match-mode="ranked" data-size="medium">Medium</button>
+          <button class="secondary" type="button" data-match-mode="ranked" data-size="large">Large</button>
+          <button class="secondary" type="button" data-match-mode="ranked" data-size="extra">Very large</button>
+        </div>
+        <div id="home-casual-sizes" class="size-buttons" role="group" aria-label="Quick play map size" hidden>
+          <button class="secondary" type="button" data-match-mode="casual" data-size="small">Small</button>
+          <button class="secondary" type="button" data-match-mode="casual" data-size="medium">Medium</button>
+          <button class="secondary" type="button" data-match-mode="casual" data-size="large">Large</button>
+          <button class="secondary" type="button" data-match-mode="casual" data-size="extra">Very large</button>
+        </div>
+      </section>
+      <section id="daily-setup" class="panel mode-setup" aria-labelledby="daily-title">
+        <h2 id="daily-title">Daily race</h2>
+        <div class="home-actions">
+          <button id="daily-ranked" class="secondary" type="button">Daily race</button>
+          <button id="daily-board-open" class="secondary" type="button">Leaderboard</button>
+        </div>
+        <p id="daily-status" role="status" hidden></p>
+      </section>
+      <section class="panel mode-setup" aria-labelledby="home-leaderboard-title">
+        <h2 id="home-leaderboard-title">Leaderboards</h2>
+        <div id="home-leaderboards" class="home-actions home-actions-three">
+          <button class="secondary" type="button" data-board="elo">Elo</button>
+          <button class="secondary" type="button" data-board="medals">Medals</button>
+          <button class="secondary" type="button" data-board="solo">Solo</button>
+        </div>
+      </section>
     </div>
-  </section>
+  </div>
   <section class="panel versus" id="versus" hidden>
     <h2 id="versus-title">VERSUS · LIVE RACE</h2>
     <div id="versus-modes" class="mode-actions" hidden>
@@ -331,7 +356,7 @@
     </div>
     <div class="versus-actions" id="leaderboard-modes" role="group" aria-label="Leaderboard type">
       <button type="button" class="secondary" data-board="elo" aria-pressed="true">Elo</button>
-      <button type="button" class="secondary" data-board="solo" aria-pressed="false">Solo first places</button>
+      <button type="button" class="secondary" data-board="solo" aria-pressed="false">Solo</button>
       <button type="button" class="secondary" data-board="medals" aria-pressed="false">Medals</button>
       <button type="button" class="secondary" data-board="daily" aria-pressed="false">Daily first places</button>
     </div>
