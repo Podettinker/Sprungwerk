@@ -619,10 +619,15 @@ function renderSizeRatings(target, elos) {
 }
 
 let playerProfileRequest = 0;
-async function openPlayerProfile(id, token) {
-  const request = ++playerProfileRequest;
+function openPlayerProfile(id) {
   const dialog = document.getElementById('player-dialog');
-  const title = document.getElementById('player-title');
+  dialog.append(document.getElementById('player-profile-content'));
+  if (!dialog.open) dialog.showModal();
+  return renderPlayerProfile(id, {title: document.getElementById('player-title')});
+}
+
+async function renderPlayerProfile(id, {token, title, showMaps = false} = {}) {
+  const request = ++playerProfileRequest;
   const status = document.getElementById('player-status');
   const stats = document.getElementById('player-stats');
   const mapsTitle = document.getElementById('player-maps-title');
@@ -635,11 +640,10 @@ async function openPlayerProfile(id, token) {
   window.sprungwerkSocial?.configurePlayer(null);
   history.open = false;
   history.hidden = true;
-  title.textContent = 'Player profile';
+  if (title) title.textContent = 'Player profile';
   status.textContent = 'Loading profile…';
   stats.replaceChildren();
   maps.replaceChildren();
-  if (!dialog.open) dialog.showModal();
   try {
     const response = await fetch('/api/player-profile?id=' + encodeURIComponent(id), {
       headers: token ? {Authorization: 'Bearer ' + token} : {},
@@ -648,7 +652,7 @@ async function openPlayerProfile(id, token) {
     const profile = await response.json();
     if (request !== playerProfileRequest) return;
     if (!response.ok) throw new Error(profile.error);
-    title.textContent = profile.display_name;
+    if (title) title.textContent = profile.display_name;
     status.textContent = '';
     const ratings = document.createElement('dl');
     ratings.className = 'player-ratings';
@@ -677,6 +681,7 @@ async function openPlayerProfile(id, token) {
       row.append(link);
       maps.append(row);
     }
+    if (showMaps && !mapDetails.hidden) mapDetails.open = true;
   } catch (error) {
     if (request === playerProfileRequest) status.textContent = error.message || 'Profile unavailable.';
   }
