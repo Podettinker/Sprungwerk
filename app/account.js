@@ -22,7 +22,9 @@ window.sprungwerkAccountReady = (async function installAccount() {
   const get = id => document.getElementById(id);
   const dialog = get('account-dialog');
   const login = get('account-login');
+  const signedIn = get('account-signed-in');
   const profile = get('account-profile');
+  const settings = get('account-settings');
   const registration = get('account-register');
   const choices = get('account-choices');
   const loginChoice = get('account-show-login');
@@ -31,7 +33,10 @@ window.sprungwerkAccountReady = (async function installAccount() {
   const status = get('account-status');
   const name = get('account-name');
   const password = get('account-password');
-  const triggers = [get('account-toggle')];
+  const trigger = get('account-toggle');
+  const menu = get('account-menu');
+  const menuStatus = get('account-menu-status');
+  let accountView = 'profile';
   const callback = params.has('account');
   const recovery = params.get('account') === 'recovery';
   const callbackError = params.has('error') || new URLSearchParams(location.hash.slice(1)).has('error');
@@ -40,12 +45,14 @@ window.sprungwerkAccountReady = (async function installAccount() {
 
   function renderAccountMode() {
     choices.hidden = Boolean(user);
-    profile.hidden = !user;
+    signedIn.hidden = !user;
+    profile.hidden = accountView !== 'profile';
+    settings.hidden = accountView !== 'settings';
     login.hidden = Boolean(user) || registering;
     registration.hidden = Boolean(user) || !registering;
     loginChoice.setAttribute('aria-pressed', String(!registering));
     registerChoice.setAttribute('aria-pressed', String(registering));
-    get('account-title').textContent = user ? 'Your account' : registering ? 'Create account' : 'Log in';
+    get('account-title').textContent = user ? (profile.hidden ? 'Settings' : 'Your profile') : registering ? 'Create account' : 'Log in';
   }
 
   let eloRequest = 0;
@@ -90,7 +97,7 @@ window.sprungwerkAccountReady = (async function installAccount() {
     sessionToken = token || null;
     get('account-move-hints').checked = moveHints() ?? true;
     window.dispatchEvent(new Event('sprungwerk-user-change'));
-    if (dialog.open) void loadAchievements();
+    if (dialog.open && user && accountView === 'profile') void loadAchievements();
     else achievementRequest++;
     if (loadedAccount !== (user?.id ?? null)) {
       loadedAccount = user?.id ?? null;
@@ -107,31 +114,39 @@ window.sprungwerkAccountReady = (async function installAccount() {
       get('account-identity').textContent = user.email || '';
       if (document.activeElement !== name) name.value = displayName;
     }
-    for (const trigger of triggers) trigger.textContent = user ? (displayName || 'My account') : 'Log in';
+    trigger.textContent = user ? (displayName || 'My account') : 'Log in';
+    if (user) {
+      trigger.setAttribute('aria-controls', menu.id);
+      trigger.setAttribute('aria-expanded', String(!menu.hidden));
+    } else {
+      closeMenu(menu.contains(document.activeElement));
+      trigger.removeAttribute('aria-controls');
+      trigger.removeAttribute('aria-expanded');
+    }
     if (invited) {
       get('invite-identity').textContent = user ? 'Signed in as ' + (displayName || 'Player') : 'You can log in before joining.';
       get('invite-account').hidden = Boolean(user);
     }
   }
 
-  async function submit(button, run, success) {
+  async function submit(button, run, success, feedback = status) {
     if (button.disabled) return;
     button.disabled = true;
-    status.textContent = '';
+    feedback.textContent = '';
     try {
       const result = await run();
       const {error} = result;
       if (error) {
-        status.textContent = error.code === 'over_email_send_rate_limit'
+        feedback.textContent = error.code === 'over_email_send_rate_limit'
           ? 'The email sending limit has been reached. Try again later.'
           : error.status === 429 ? 'Too many requests. Try again later.'
           : 'That did not work. ' + error.message;
         return null;
       }
-      status.textContent = typeof success === 'function' ? success(result.data) : success;
+      feedback.textContent = typeof success === 'function' ? success(result.data) : success;
       return result;
     } catch {
-      status.textContent = 'Connection failed. Try again.';
+      feedback.textContent = 'Connection failed. Try again.';
     } finally {
       button.disabled = false;
     }
@@ -180,9 +195,18 @@ window.sprungwerkAccountReady = (async function installAccount() {
     }
   }
 
-  function openAccount() {
+  function closeMenu(restoreFocus = false) {
+    menu.hidden = true;
+    if (user) trigger.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) trigger.focus();
+  }
+
+  function openAccount(view = 'profile') {
+    accountView = view;
+    status.textContent = '';
+    renderAccountMode();
     if (!dialog.open) dialog.showModal();
-    if (user) {
+    if (user && view === 'profile') {
       void loadAchievements();
       if (sessionToken) void loadElo(sessionToken, user.id);
     }
@@ -237,10 +261,40 @@ window.sprungwerkAccountReady = (async function installAccount() {
     playerId: () => user?.id ?? null
   };
   window.dispatchEvent(new Event('sprungwerk-account-ready'));
-  for (const trigger of triggers) {
-    trigger.hidden = invited;
-    trigger.addEventListener('click', openAccount);
-  }
+  trigger.hidden = invited;
+  trigger.addEventListener('click', () => {
+    if (!user) {
+      openAccount();
+      return;
+    }
+    if (!menu.hidden) {
+      closeMenu();
+      return;
+    }
+    menuStatus.textContent = '';
+    menu.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+  });
+  document.addEventListener('click', event => {
+    if (!menu.hidden && !trigger.parentElement.contains(event.target)) closeMenu();
+  });
+  trigger.parentElement.addEventListener('focusout', event => {
+    if (!menu.hidden && event.relatedTarget && !trigger.parentElement.contains(event.relatedTarget)) closeMenu();
+  });
+  trigger.parentElement.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !menu.hidden) {
+      event.preventDefault();
+      closeMenu(true);
+    }
+  });
+  get('account-view-profile').addEventListener('click', () => {
+    closeMenu(true);
+    openAccount('profile');
+  });
+  get('account-view-settings').addEventListener('click', () => {
+    closeMenu(true);
+    openAccount('settings');
+  });
   if (invited) {
     const button = get('invite-account');
     button.disabled = false;
@@ -323,12 +377,13 @@ window.sprungwerkAccountReady = (async function installAccount() {
     submit(event.submitter, () => client.auth.updateUser({data: {move_hints: enabled}}), 'Preference saved.');
   });
   get('account-play').addEventListener('click', () => dialog.close());
-  get('account-logout').addEventListener('click', event => {
-    submit(event.currentTarget, () => client.auth.signOut({scope: 'local'}), 'You are logged out.');
+  get('account-logout').addEventListener('click', async event => {
+    const result = await submit(event.currentTarget, () => client.auth.signOut({scope: 'local'}), '', menuStatus);
+    if (result && !menu.hidden) closeMenu(true);
   });
 
   if (callback) {
-    openAccount();
+    openAccount(recovery ? 'settings' : 'profile');
     status.textContent = 'Checking login…';
     const {data, error} = await client.auth.getSession();
     status.textContent = error || callbackError || !data.session
@@ -336,6 +391,7 @@ window.sprungwerkAccountReady = (async function installAccount() {
       : recovery ? 'Set a new password.' : 'You are logged in.';
     if (!error && !callbackError && data.session) {
       if (recovery) {
+        showUser(data.session.user, data.session.access_token);
         get('account-security').open = true;
         get('profile-password').focus();
       } else {

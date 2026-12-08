@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.14.0">
-<script src="qrcode.js?v=3.14.0" defer></script>
-<script src="supabase.js?v=3.14.0" defer></script>
-<script src="account.js?v=3.14.0" defer></script>
-<script src="versus.js?v=3.14.0" defer></script>
-<script src="spiel.js?v=3.14.0" defer></script>
+<link rel="stylesheet" href="style.css?v=3.14.1">
+<script src="qrcode.js?v=3.14.1" defer></script>
+<script src="supabase.js?v=3.14.1" defer></script>
+<script src="account.js?v=3.14.1" defer></script>
+<script src="versus.js?v=3.14.1" defer></script>
+<script src="spiel.js?v=3.14.1" defer></script>
 </head>
 <body>
 <header class="top">
@@ -21,7 +21,15 @@
   <div class="top-actions">
     <small id="online-count" hidden></small>
     <button id="friends-open" class="secondary" type="button" hidden>Friends</button>
-    <button id="account-toggle" class="secondary" type="button" hidden>Log in</button>
+    <div class="account-control">
+      <button id="account-toggle" class="secondary" type="button" hidden>Log in</button>
+      <div id="account-menu" role="group" aria-label="Account options" hidden>
+        <button id="account-view-profile" class="secondary" type="button">View profile</button>
+        <button id="account-view-settings" class="secondary" type="button">Settings</button>
+        <button id="account-logout" class="secondary" type="button">Log out</button>
+        <p id="account-menu-status" role="status"></p>
+      </div>
+    </div>
   </div>
 </header>
 <main>
@@ -297,48 +305,51 @@
       <p>Use at least 8 characters. Open the confirmation link in the same browser.</p>
       <button class="secondary">Create account</button>
     </form>
-    <div id="account-profile" hidden>
-      <p id="account-identity"></p>
-      <section class="profile-stats" aria-labelledby="account-ratings-title">
-        <h3 id="account-ratings-title">Elo by map size</h3>
-        <dl id="account-ratings"></dl>
-        <button id="account-player-stats" type="button" class="secondary" hidden>Player statistics</button>
-      </section>
-      <section class="profile-stats" aria-labelledby="profile-stats-title">
-        <h3 id="profile-stats-title">Achievements</h3>
-        <dl>
-          <div class="profile-gold"><dt>Gold</dt><dd id="profile-gold">0</dd></div>
-          <div class="profile-silver"><dt>Silver</dt><dd id="profile-silver">0</dd></div>
-          <div class="profile-bronze"><dt>Bronze</dt><dd id="profile-bronze">0</dd></div>
-          <div><dt>Solo maps at #1</dt><dd id="profile-first" aria-live="polite">—</dd></div>
-        </dl>
-        <p>Medals earned on this browser.</p>
-        <button id="profile-map-list" class="secondary" type="button" hidden>View my #1 maps</button>
-      </section>
-      <form id="account-name-form" class="account-form">
-        <label for="account-name">Display name</label>
-        <input id="account-name" type="text" autocomplete="nickname" minlength="2" maxlength="24" required>
-        <button class="secondary">Save display name</button>
-      </form>
-      <details id="account-security">
-        <summary>Manage email and password</summary>
-        <form id="account-email-form" class="account-form">
-          <label for="profile-email">New email address</label>
-          <input id="profile-email" type="email" autocomplete="email" required>
-          <button class="secondary">Change email</button>
+    <div id="account-signed-in" hidden>
+      <div id="account-profile" hidden>
+        <section class="profile-stats" aria-labelledby="account-ratings-title">
+          <h3 id="account-ratings-title">Elo by map size</h3>
+          <dl id="account-ratings"></dl>
+          <button id="account-player-stats" type="button" class="secondary" hidden>Player statistics</button>
+        </section>
+        <section class="profile-stats" aria-labelledby="profile-stats-title">
+          <h3 id="profile-stats-title">Achievements</h3>
+          <dl>
+            <div class="profile-gold"><dt>Gold</dt><dd id="profile-gold">0</dd></div>
+            <div class="profile-silver"><dt>Silver</dt><dd id="profile-silver">0</dd></div>
+            <div class="profile-bronze"><dt>Bronze</dt><dd id="profile-bronze">0</dd></div>
+            <div><dt>Solo maps at #1</dt><dd id="profile-first" aria-live="polite">—</dd></div>
+          </dl>
+          <p>Medals earned on this browser.</p>
+          <button id="profile-map-list" class="secondary" type="button" hidden>View my #1 maps</button>
+        </section>
+      </div>
+      <div id="account-settings" hidden>
+        <p id="account-identity"></p>
+        <form id="account-name-form" class="account-form">
+          <label for="account-name">Display name</label>
+          <input id="account-name" type="text" autocomplete="nickname" minlength="2" maxlength="24" required>
+          <button class="secondary">Save display name</button>
         </form>
-        <form id="account-password-form" class="account-form">
-          <label for="profile-password">New password</label>
-          <input id="profile-password" type="password" minlength="8" autocomplete="new-password" required>
-          <button class="secondary">Change password</button>
+        <details id="account-security">
+          <summary>Manage email and password</summary>
+          <form id="account-email-form" class="account-form">
+            <label for="profile-email">New email address</label>
+            <input id="profile-email" type="email" autocomplete="email" required>
+            <button class="secondary">Change email</button>
+          </form>
+          <form id="account-password-form" class="account-form">
+            <label for="profile-password">New password</label>
+            <input id="profile-password" type="password" minlength="8" autocomplete="new-password" required>
+            <button class="secondary">Change password</button>
+          </form>
+        </details>
+        <form id="account-preferences" class="account-form">
+          <label class="account-checkbox"><input id="account-move-hints" type="checkbox"><span>Show legal moves by default</span></label>
+          <button class="secondary">Save preference</button>
         </form>
-      </details>
-      <form id="account-preferences" class="account-form">
-        <label class="account-checkbox"><input id="account-move-hints" type="checkbox"><span>Show legal moves by default</span></label>
-        <button class="secondary">Save preference</button>
-      </form>
+      </div>
       <button id="account-play" class="secondary" type="button">Back to game</button>
-      <button id="account-logout" class="secondary" type="button">Log out</button>
     </div>
   </dialog>
   <dialog id="daily-board-dialog" aria-labelledby="daily-board-title">

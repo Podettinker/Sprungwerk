@@ -182,7 +182,7 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 .mode-actions span { display: block; color: var(--muted); font-weight: 400; }
 @media (max-width: 340px) { .mode-actions { grid-template-columns: 1fr; } }
 
-#account-toggle[hidden], #account-dialog [hidden], .versus-live #account-toggle { display: none; }
+#account-dialog [hidden] { display: none; }
 #account-dialog { width: min(460px, calc(100vw - 32px)); padding: clamp(16px, 5vw, 26px); border: 1px solid #75946a; border-radius: 16px; background: #1b2b20; color: var(--ink); }
 #account-dialog::backdrop { background: #111911d9; }
 .account-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
@@ -193,9 +193,27 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 .account-form button { justify-self: start; }
 #account-status { color: var(--lime); }
 #account-status:empty { display: none; }
-#account-profile, #account-login { margin-top: 12px; }
+#account-signed-in, #account-login { margin-top: 12px; }
 #account-identity { overflow-wrap: anywhere; }
-#account-logout { margin-top: 12px; }
+.account-control { position: relative; }
+.account-control:has(#account-toggle[hidden]), .versus-live .account-control { display: none; }
+#account-menu:not([hidden]) {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  right: 0;
+  display: grid;
+  gap: 5px;
+  width: 11rem;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 8px 20px #0005;
+}
+#account-menu .secondary { min-height: 42px; text-align: left; }
+#account-menu-status { margin: 3px 5px; font-size: .8rem; color: var(--lime); }
+#account-menu-status:empty { display: none; }
 #quick-controls:not([hidden]) { margin-bottom: 10px; }
 #quick-search { color: var(--lime); }
 #account-choices { margin-top: 12px; }
