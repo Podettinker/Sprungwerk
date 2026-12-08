@@ -372,18 +372,16 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
   :is(.solo-live, .versus-live) .arena { border-inline: 0; border-radius: 0; }
   :is(.solo-live, .versus-live) .board-frame { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
   :is(.solo-live, .versus-live) .board {
-    width: 100%;
+    width: min(100%, max(calc(var(--columns) * 16px),
+      calc(var(--visible-board-height, 100dvh) * var(--columns) / var(--rows))));
     max-width: none;
-    max-height: max(calc(var(--rows) * 16px), var(--visible-board-height, 100dvh));
+    margin-inline: auto;
   }
   .solo-live .top { min-height: 0; padding: 5px 8px; }
   .solo-live .top :is(.brand, .top-actions) { display: none; }
   .solo-live .top-nav { width: 100%; }
   .solo-live .top-nav .secondary { padding: 5px 7px; }
   .solo-live .arena-head { padding-block: 4px; }
-  :is(.solo-live, .versus-live) .piece {
-    font-size: clamp(10px, min(calc(70cqw / var(--columns)), calc(var(--visible-board-height, 100dvh) * .8 / var(--rows))), 43px);
-  }
   .solo-live :is(.clock, #medal-panel, #ghost-panel, .help) { margin-inline: 8px; }
   body.versus-live { display: block; height: auto; overflow: visible; }
   .versus-live main { display: block; }
