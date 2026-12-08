@@ -660,7 +660,7 @@ if (typeof document !== 'undefined') {
       return tile;
     }), ghostMarker, enemyMarker, extraMarkers);
     updateGhost();
-    if (focusCell) (board.querySelector('.possible, .current:not(:disabled)') || (versus ? get('versus-toggle') : get('restart'))).focus();
+    if (focusCell) (board.querySelector('.possible, .current:not(:disabled)') || (versus ? get('versus-leave') : get('restart'))).focus();
   }
 
   function jump(cell, fromKeyboard) {
@@ -781,7 +781,7 @@ if (typeof document !== 'undefined') {
     level = seed;
     sizePicker.value = size;
     write('sprungwerk.size', size);
-    get('solo-setup').hidden = true;
+    get('home-screen').hidden = true;
     get('game-layout').hidden = false;
     reset(true, delay, run);
     window.scrollTo(0, 0);
@@ -811,7 +811,7 @@ if (typeof document !== 'undefined') {
   async function startDaily() {
     if (dailyStart.disabled) return;
     const message = get('daily-status');
-    const generation = runGeneration;
+    const generation = ++runGeneration;
     dailyStart.disabled = true;
     get('restart').disabled = true;
     get('run-retry').disabled = true;
@@ -826,18 +826,18 @@ if (typeof document !== 'undefined') {
       const sent = performance.now();
       const data = await dailyRequest('daily-start', {}, token);
       const delay = Math.max(0, data.start - data.now - (performance.now() - sent) / 2);
-      if (generation !== runGeneration || !daily || versus) return;
+      if (generation !== runGeneration || versus) return;
       showHints = defaultHints();
       daily = data.day;
-      get('daily-date').textContent = daily.label;
+      sizePicker.value = 'large';
       get('game-layout').hidden = false;
-      get('daily-setup').hidden = true;
+      get('home-screen').hidden = true;
       reset(true, delay, data);
       void loadDailyLeaderboard('daily-board-inline', data.day.id);
       window.scrollTo(0, 0);
     } catch (error) {
       if (generation === runGeneration) {
-        const target = runResult.open ? dailyResult : get('daily-setup').hidden ? get('status') : message;
+        const target = runResult.open ? dailyResult : get('home-screen').hidden ? get('status') : message;
         target.hidden = false;
         target.textContent = error.message;
       }
@@ -890,31 +890,15 @@ if (typeof document !== 'undefined') {
       get('download').hidden = !response.ok;
     }).catch(() => {});
   }
-  let currentMode = null;
-  let nextMode = null;
-
-  function selectNavigation(mode) {
-    currentMode = mode;
-    const modes = {solo: 'solo-nav', versus: 'versus-toggle', daily: 'daily-toggle'};
-    for (const [name, id] of Object.entries(modes)) {
-      if (name === mode) get(id).setAttribute('aria-current', 'page');
-      else get(id).removeAttribute('aria-current');
-    }
-    get('solo-setup').hidden = mode !== 'solo';
-    get('daily-setup').hidden = mode !== 'daily';
-  }
-
-  function showSetup(mode) {
+  function showHome() {
     if (versus) {
-      nextMode = mode;
-      if (!versusController.leave()) nextMode = null;
+      versusController.leave();
       return;
     }
-    selectNavigation(mode);
-    daily = mode === 'daily' ? dailyChallenge() : null;
-    get('daily-date').textContent = daily ? daily.label : '';
+    daily = null;
     get('daily-status').hidden = true;
-    sizePicker.value = daily ? 'large' : sizeName;
+    get('home-screen').hidden = false;
+    sizePicker.value = sizeName;
     get('game-layout').hidden = true;
     reset(false);
     get('new').hidden = true;
@@ -927,7 +911,7 @@ if (typeof document !== 'undefined') {
       return;
     }
     event.preventDefault();
-    showSetup('solo');
+    showHome();
     const url = new URL(location.href);
     if (url.searchParams.has('map')) {
       url.searchParams.delete('map');
@@ -937,8 +921,6 @@ if (typeof document !== 'undefined') {
   }
   get('home-link').addEventListener('click', goHome);
   get('game-home').addEventListener('click', goHome);
-  get('solo-nav').addEventListener('click', () => {if (currentMode !== 'solo' || get('solo-setup').hidden) showSetup('solo');});
-  get('daily-toggle').addEventListener('click', () => {if (currentMode !== 'daily' || get('daily-setup').hidden) showSetup('daily');});
   get('solo-start-form').addEventListener('submit', event => {
     event.preventDefault();
     const size = event.submitter?.value;
@@ -966,7 +948,7 @@ if (typeof document !== 'undefined') {
       if (runResult.open) runResult.close();
       document.body.classList.remove('solo-live');
       versus = true;
-      selectNavigation('versus');
+      get('home-screen').hidden = true;
       daily = null;
       runGeneration++;
       dailyRun = null;
@@ -995,9 +977,7 @@ if (typeof document !== 'undefined') {
       race = null;
       raceReady = false;
       get('versus-message').removeAttribute('data-offline');
-      const destination = nextMode || 'solo';
-      nextMode = null;
-      showSetup(destination);
+      showHome();
     },
     state(data, offset, focus) {
       const first = !race;
@@ -1049,7 +1029,7 @@ if (typeof document !== 'undefined') {
   });
 
   if (!versus) {
-    showSetup('solo');
+    showHome();
     const sharedMap = parseMapId(new URLSearchParams(location.search).get('map') || '');
     if (sharedMap) startSolo(sharedMap.size, sharedMap.seed);
   }
