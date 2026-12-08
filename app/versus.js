@@ -729,6 +729,25 @@ function drawRatingHistory(chart, legend, series) {
   }
 }
 
+const historyDay = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Berlin', year: 'numeric', month: 'numeric', day: 'numeric'
+});
+
+function dailyRatingPoints(games) {
+  const days = new Map();
+  for (const game of games) {
+    const playedAt = Date.parse(game.played_at);
+    if (!Number.isFinite(playedAt) || !Number.isFinite(game.elo)) continue;
+    const {year, month, day} = Object.fromEntries(
+      historyDay.formatToParts(playedAt).map(part => [part.type, part.value])
+    );
+    const time = Date.UTC(Number(year), Number(month) - 1, Number(day));
+    const last = days.get(time);
+    if (!last || playedAt > last.playedAt) days.set(time, {time, playedAt, elo: game.elo});
+  }
+  return [...days.values()].sort((a, b) => a.time - b.time);
+}
+
 function installRatingHistory(id, sizePicker, profileRequest) {
   const status = document.getElementById('player-history-status');
   const chartStatus = document.getElementById('player-history-chart-status');
@@ -751,8 +770,7 @@ function installRatingHistory(id, sizePicker, profileRequest) {
     const sizes = Object.keys(historyStyles);
     const series = results.map((result, index) => ({
       size: sizes[index], failed: result.status === 'rejected',
-      points: (result.value || []).map(game => ({elo: game.elo, time: Date.parse(game.played_at)}))
-        .filter(point => Number.isFinite(point.time) && Number.isFinite(point.elo)).reverse()
+      points: dailyRatingPoints(result.value || [])
     }));
     legend.hidden = false;
     drawRatingHistory(chart, legend, series);
