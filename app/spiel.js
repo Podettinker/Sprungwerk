@@ -55,7 +55,7 @@ function extraJumps(course, jumps) {
 
 function accuracyLabel(extra) {
   if (!Number.isInteger(extra)) return '';
-  return 'Accuracy: +' + extra + (extra === 1 ? ' jump' : ' jumps') + ' vs. optimal';
+  return 'Accuracy: ' + extra;
 }
 
 function distances(start, platforms, size) {
@@ -473,13 +473,13 @@ if (typeof document !== 'undefined') {
   let finishPending = false;
   let rankedBest = null;
 
-  function showFinishedTime(id, comparison = '') {
+  function showFinishedTime(id, comparison = '', timeLabel = 'This run') {
     medal = medalLimits().find(entry => elapsed <= entry.seconds * 1000)?.name;
     if (records[id] == null || elapsed < records[id]) {
       records[id] = elapsed;
       write(recordsKey, records);
     }
-    get('status').textContent = 'Finished in ' + format(elapsed) +
+    get('status').textContent = timeLabel + ': ' + format(elapsed) +
       (medal ? ' · ' + medal : ' · Outside the bronze time') + comparison;
     get('run-result-stats').textContent = format(elapsed) + ' · ' + jumpsLabel() + ' · ' + (medal || 'No medal');
   }
@@ -488,11 +488,17 @@ if (typeof document !== 'undefined') {
 
   async function saveTimedRun(run, route, generation, id) {
     const isDaily = Boolean(run.day);
+    let timeLabel = 'This run (local)';
     try {
       const result = await dailyRequest(isDaily ? 'daily-finish' : 'solo-finish', {ticket: run.ticket, moves: route});
       if (generation !== runGeneration) return;
       elapsed = result.timeMs;
       rankedBest = result.best;
+      timeLabel = 'This run';
+      if (ghosts[id] === recording) {
+        recording.at(-1).officialTime = result.timeMs;
+        write(ghostsKey, ghosts);
+      }
       if (Number.isInteger(result.place)) {
         dailyResult.textContent = 'This run: #' + result.place + ' on the leaderboard' +
           (result.bestPlace < result.place ? ' · Your best: #' + result.bestPlace : '');
@@ -506,7 +512,7 @@ if (typeof document !== 'undefined') {
       dailyResult.textContent = 'Local time only. ' + error.message;
     }
     finishPending = false;
-    showFinishedTime(id);
+    showFinishedTime(id, '', timeLabel);
     render(false);
   }
 
@@ -632,7 +638,7 @@ if (typeof document !== 'undefined') {
     const best = ranked ? rankedBest : records[recordId()];
     get('best').hidden = versus || (ranked && best == null);
     get('best').textContent = best == null ? 'Personal best —' :
-      (ranked ? 'Ranked best ' : 'Personal best ') + format(best);
+      (ranked ? 'Your ranked best ' : 'Personal best ') + format(best);
     updateTime();
 
     get('medals').replaceChildren(...medalLimits().map(({name, color, seconds}) => {
@@ -646,8 +652,10 @@ if (typeof document !== 'undefined') {
       return row;
     }));
 
-    get('ghost-description').textContent = ghostRun
-      ? 'Ghost time ' + format(ghostRun.at(-1).at)
+    const ghostFinish = ghostRun?.at(-1);
+    get('ghost-description').textContent = ghostFinish
+      ? 'Previous ghost (' + (ghostFinish.officialTime == null ? 'local' : 'ranked') + '): ' +
+        format(ghostFinish.officialTime ?? ghostFinish.at)
       : 'Finish a run to unlock your ghost.';
 
     const lockedBoard = finished || (versus ? !raceReady : countdown);
@@ -909,7 +917,7 @@ if (typeof document !== 'undefined') {
         status.textContent = 'A new daily race is available.';
         return;
       }
-      status.textContent = data.players.length ? data.day.label : 'No ranked times yet for ' + data.day.label + '.';
+      status.textContent = data.players.length ? 'Best ranked times · ' + data.day.label : 'No ranked times yet for ' + data.day.label + '.';
       for (const player of data.players) {
         const row = document.createElement('li');
         const time = document.createElement('time');
