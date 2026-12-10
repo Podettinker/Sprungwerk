@@ -4,7 +4,7 @@ const {networkInterfaces} = require('node:os');
 const {createReadStream} = require('node:fs');
 const {stat} = require('node:fs/promises');
 const {join} = require('node:path');
-const {makeCourse, neighbors, dailyChallenge, enemyPatrol, sizes, soloPatrolFor, parseMapId, mapId, extraRedPieceLimit} = require('./app/spiel.js');
+const {makeCourse, neighbors, dailyChallenge, enemyPatrol, sizes, soloPatrolFor, parseMapId, mapId, extraRedPieceLimit, extraJumps} = require('./app/spiel.js');
 
 const types = {
   'web-paket.html': 'text/html; charset=utf-8',
@@ -16,33 +16,6 @@ const types = {
   'icon.svg': 'image/svg+xml', 'sw.js': 'text/javascript; charset=utf-8',
   'spiel.webmanifest': 'application/manifest+json'
 };
-
-function optimalJumps(course) {
-  const pawns = new Map([...course.pawns].map((cell, index) => [cell, 1 << index]));
-  const fragile = new Map([...course.fragile].map((cell, index) => [cell, 1 << (index + pawns.size)]));
-  const allPawns = (1 << pawns.size) - 1;
-  const stride = course.width * course.height;
-  const edges = new Map([...course.platforms].map(cell => [
-    cell, neighbors(cell, course).filter(next => course.platforms.has(next))
-  ]));
-  // Each state encodes the tile, captured pawns, and single-use tiles already visited.
-  const queue = [course.start];
-  const distance = new Map([[course.start, 0]]);
-  for (const state of queue) {
-    const cell = state % stride;
-    const mask = Math.floor(state / stride);
-    const jumps = distance.get(state);
-    if (cell === course.goal && (mask & allPawns) === allPawns) return jumps;
-    for (const next of edges.get(cell)) {
-      if (mask & (fragile.get(next) ?? 0)) continue;
-      const nextState = (mask | (fragile.get(next) ?? 0) | (pawns.get(next) ?? 0)) * stride + next;
-      if (distance.has(nextState)) continue;
-      distance.set(nextState, jumps + 1);
-      queue.push(nextState);
-    }
-  }
-  return null;
-}
 
 function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseSecretKey} = {}) {
   const presence = new Map();
@@ -205,7 +178,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const required = enemy === 'random' ? pieces : enemy === 'none' ? [] : [enemy];
     for (;;) {
       const seed = randomInt(1, 0x100000000);
-      const course = makeCourse(seed, size);
+      const course = makeCourse(seed, size, true);
       const patrols = Object.fromEntries(required.map(piece => [piece, enemyPatrol(course, piece)]));
       const extraPatrols = withHandicap ? pieces.map(piece => ({piece, path: patrols[piece] ?? enemyPatrol(course, piece)}))
         .filter(patrol => patrol.path.length) : [];
@@ -328,12 +301,10 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     return {account, id: params.p_attempt, started};
   }
 
-  async function saveAccuracy(attempt, course, jumps) {
-    if (!attempt || !(await attempt.started)) return;
-    const optimal = optimalJumps(course);
-    if (optimal === null) return;
+  async function saveAccuracy(attempt, extra) {
+    if (extra === null || !attempt || !(await attempt.started)) return;
     await ratingsRequest('rpc/sprungwerk_accuracy_finish', {
-      p_attempt: attempt.id, p_extra: Math.max(0, jumps - optimal)
+      p_attempt: attempt.id, p_extra: extra
     }).catch(error => console.warn('Could not save jump accuracy:', error.message));
   }
 
@@ -434,7 +405,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
           ? {points: room.ratingMatch.rating.points, total: room.ratingMatch.rating.winnerRating}
           : {points: -room.ratingMatch.rating.points, total: room.ratingMatch.rating.loserRating})} : null,
       ended: room.ended, complete: complete(room), player: {id: player.id, ...room.profiles[player.id], cell: player.cell, moves: player.moves,
-        pawns: [...player.pawns], used: [...player.used], finishedAt: player.finishedAt,
+        pawns: [...player.pawns], used: [...player.used], finishedAt: player.finishedAt, extraJumps: player.extraJumps,
         gaveUp: player.gaveUpAt !== null, gaveUpAt: player.gaveUpAt, hits: player.hits, attempt: player.attempt},
       opponent: opponent ? {...room.profiles[opponent.id], cell: opponent.cell, moves: opponent.moves, pawns: opponent.pawns.size,
         finishedAt: opponent.finishedAt, gaveUp: opponent.gaveUpAt !== null} : null
@@ -628,7 +599,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       if (error) return [400, {error}];
       run.timeMs = Math.max(1, received - run.start);
       if (run.accuracy) void saveAccuracy(
-        run.accuracy, makeCourse(run.map.seed, run.map.size, true), data.moves.length
+        run.accuracy, extraJumps(makeCourse(run.map.seed, run.map.size, true), data.moves.length)
       );
     }
     try {
@@ -852,7 +823,8 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       if (player.cell === room.course.goal && player.pawns.size === 0) {
         player.finishedAt = Date.now();
         award(room, player.id);
-        void saveAccuracy(player.accuracy, room.course, player.moves);
+        player.extraJumps = extraJumps(room.course, player.moves);
+        void saveAccuracy(player.accuracy, player.extraJumps);
       }
     }
     return [200, view(room, player)];
@@ -1055,7 +1027,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   });
 }
 
-module.exports = {createServer, optimalJumps};
+module.exports = {createServer};
 if (require.main === module) {
   const port = Number(process.env.PORT || process.env.SPRUNGWERK_PORT || 3218);
   createServer({

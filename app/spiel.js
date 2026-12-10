@@ -21,6 +21,43 @@ function neighbors(cell, {width, height} = sizes.medium) {
     .map(([nx, ny]) => ny * width + nx);
 }
 
+function optimalJumps(course) {
+  const pawns = new Map([...course.pawns].map((cell, index) => [cell, 1 << index]));
+  const fragile = new Map([...course.fragile].map((cell, index) => [cell, 1 << (index + pawns.size)]));
+  const allPawns = (1 << pawns.size) - 1;
+  const stride = course.width * course.height;
+  const edges = new Map([...course.platforms].map(cell => [
+    cell, neighbors(cell, course).filter(next => course.platforms.has(next))
+  ]));
+  // Each state encodes the tile, captured pawns, and single-use tiles already visited.
+  const queue = [course.start];
+  const distance = new Map([[course.start, 0]]);
+  for (const state of queue) {
+    const cell = state % stride;
+    const mask = Math.floor(state / stride);
+    const jumps = distance.get(state);
+    if (cell === course.goal && (mask & allPawns) === allPawns) return jumps;
+    for (const next of edges.get(cell)) {
+      if (mask & (fragile.get(next) ?? 0)) continue;
+      const nextState = (mask | (fragile.get(next) ?? 0) | (pawns.get(next) ?? 0)) * stride + next;
+      if (distance.has(nextState)) continue;
+      distance.set(nextState, jumps + 1);
+      queue.push(nextState);
+    }
+  }
+  return null;
+}
+
+function extraJumps(course, jumps) {
+  const optimum = optimalJumps(course);
+  return optimum === null ? null : Math.max(0, jumps - optimum);
+}
+
+function accuracyLabel(extra) {
+  if (!Number.isInteger(extra)) return '';
+  return 'Accuracy: +' + extra + (extra === 1 ? ' jump' : ' jumps') + ' vs. optimal';
+}
+
 function distances(start, platforms, size) {
   const result = new Map([[start, 0]]);
   const queue = [start];
@@ -210,7 +247,7 @@ function soloPatrolFor(course, seed) {
   return {piece: null, patrol: []};
 }
 
-if (typeof module !== 'undefined') module.exports = {makeCourse, neighbors, distances, dailyChallenge, enemyPatrol, sizes, soloPatrolFor, parseMapId, mapId, extraRedPieceLimit};
+if (typeof module !== 'undefined') module.exports = {makeCourse, neighbors, distances, dailyChallenge, enemyPatrol, sizes, soloPatrolFor, parseMapId, mapId, extraRedPieceLimit, extraJumps};
 
 if (typeof document !== 'undefined') {
   const get = id => document.getElementById(id);
@@ -700,6 +737,9 @@ if (typeof document !== 'undefined') {
         ghosts[id] = recording;
         write(ghostsKey, ghosts);
       }
+      const accuracy = get('run-result-accuracy');
+      accuracy.textContent = daily ? '' : accuracyLabel(extraJumps(course, moves));
+      accuracy.hidden = !accuracy.textContent;
       get('run-result-title').textContent = daily ? 'Daily race complete!' : 'Course complete!';
       get('run-next').hidden = Boolean(daily);
       dailyResult.hidden = !officialRun;
@@ -993,7 +1033,7 @@ if (typeof document !== 'undefined') {
       versusHints = hints;
       raceOffset = offset;
       if (newMap) {
-        course = makeCourse(data.seed, data.size);
+        course = makeCourse(data.seed, data.size, true);
         sizePicker.value = data.size;
       }
       if (changed) {
