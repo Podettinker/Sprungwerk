@@ -18,3 +18,7 @@ Der kostenlose Render-Dienst kann bei Inaktivität einschlafen. Laufende Versus-
 ## Tagesrangliste
 
 Führe zusätzlich `daily.sql` im Supabase SQL Editor aus. Die Wertung verwendet denselben Render-Schlüssel `SUPABASE_SECRET_KEY` wie die Elo-Rangliste. Jeder darf die Tagesrangliste ansehen. Für einen Eintrag muss ein angemeldeter Spieler im Tagesrennen auf **Gewerteten Lauf starten** klicken. Die Rangliste behält nur die schnellste bestätigte Zeit je Konto und Berliner Kalendertag.
+
+## Accuracy
+
+Führe vor dem Deploy `accuracy.sql` im Supabase SQL Editor aus. Die Spielerstatistik erfasst ab dann abgeschlossene Solo- und Versus-Läufe mit Konto. Die vier Größen werden getrennt ausgewertet. Für Versus zählen Ranked, Quick Play und private Räume. Gastläufe und Tagesrennen liefern keine Accuracy-Daten.

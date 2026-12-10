@@ -364,9 +364,9 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 .profile-stats .player-ratings { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 #player-stats { display: grid; gap: 8px; }
 #player-profile-content details > summary { font-weight: 650; }
-#player-history-chart { width: 100%; max-width: 420px; }
+#player-history-chart, #accuracy-chart { width: 100%; max-width: 420px; }
 #player-history-games { max-height: 12rem; overflow: auto; }
-#player-history select, #leaderboard-size { margin: 6px; background: var(--bg); color: var(--ink); }
+#player-history select, #player-accuracy select, #leaderboard-size { margin: 6px; background: var(--bg); color: var(--ink); }
 #account-ratings { grid-template-columns: repeat(2, 1fr); }
 #account-player-stats, #profile-map-list { margin-top: 8px; }
 @media (max-width: 720px) { .mode-actions { grid-template-columns: 1fr; } }
@@ -411,10 +411,10 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 }
 
 #player-history-chart-status:empty { display: none; }
-#player-history-legend { list-style: none; padding: 0; margin: 4px 0 10px; }
-#player-history-legend:not([hidden]) { display: flex; flex-wrap: wrap; gap: 5px 12px; }
-#player-history-legend li { display: flex; align-items: center; gap: 5px; font-size: .79rem; }
-#player-history-legend i { width: 16px; border-top: 2px solid; }
+.history-legend { list-style: none; padding: 0; margin: 4px 0 10px; }
+.history-legend:not([hidden]) { display: flex; flex-wrap: wrap; gap: 5px 12px; }
+.history-legend li { display: flex; align-items: center; gap: 5px; font-size: .79rem; }
+.history-legend i { width: 16px; border-top: 2px solid; }
 
 .account-form .account-checkbox { display: flex; align-items: center; gap: 8px; }
 .account-checkbox input { flex: 0 0 auto; margin: 0; }
@@ -438,3 +438,8 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 
 #versus-ready-status { color: var(--muted); font-size: .82rem; }
 :is(#versus-start, #versus-same-map)[aria-pressed="true"] { border-color: var(--lime); }
+
+#player-accuracy { margin-top: 12px; }
+#accuracy-summary { width: 100%; margin: 10px 0; text-align: left; font-variant-numeric: tabular-nums; }
+#accuracy-summary :is(th, td) { padding: 4px; }
+#accuracy-status:empty { display: none; }

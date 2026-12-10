@@ -374,14 +374,14 @@ function installVersus(game) {
     extraHost: Number(get('versus-extra-host').value), extraGuest: Number(get('versus-extra-guest').value)
   });
   async function findOpponent(mode, size) {
-    if (mode === 'casual') {
-      await request('quick-guest', {size});
-      return;
-    }
     const attempt = generation;
     await window.sprungwerkAccountReady;
     const token = await window.sprungwerkAccount?.accessToken();
     if (attempt !== generation || panel.hidden) return;
+    if (mode === 'casual') {
+      await request('quick-guest', {size}, token);
+      return;
+    }
     if (!token) {
       window.sprungwerkAccount?.open();
       message.textContent = 'Log in to find a ranked opponent.';
@@ -636,6 +636,10 @@ async function renderPlayerProfile(id, {token, title, showMaps = false} = {}) {
   mapDetails.hidden = true;
   const maps = document.getElementById('player-maps');
   const history = document.getElementById('player-history');
+  const accuracy = document.getElementById('player-accuracy');
+  accuracy.ontoggle = null;
+  accuracy.open = false;
+  accuracy.hidden = true;
   const historySize = document.getElementById('player-history-size');
   window.sprungwerkSocial?.configurePlayer(null);
   history.open = false;
@@ -687,6 +691,7 @@ async function renderPlayerProfile(id, {token, title, showMaps = false} = {}) {
     stats.append(ratingCard, achievementCard);
 
     history.hidden = false;
+    installAccuracy(id, request, accuracy);
     const loadHistory = installRatingHistory(id, historySize, request);
     history.ontoggle = () => { if (history.open) void loadHistory(); };
     historySize.onchange = () => void loadHistory();
@@ -745,7 +750,7 @@ function renderRatingGames(list, games) {
   }
 }
 
-function drawRatingHistory(chart, legend, series) {
+function drawHistory(chart, legend, series, unit) {
   legend.replaceChildren();
   for (const {size, points, failed} of series) {
     const item = document.createElement('li');
@@ -753,7 +758,7 @@ function drawRatingHistory(chart, legend, series) {
     swatch.style.borderColor = historyStyles[size].color;
     swatch.style.borderTopStyle = historyStyles[size].stroke;
     swatch.setAttribute('aria-hidden', 'true');
-    const suffix = failed ? ' (unavailable)' : points.length ? '' : ' (no games)';
+    const suffix = failed ? ' (unavailable)' : points.length ? '' : ' (no data)';
     item.append(swatch, sizeLabels[size] + suffix);
     legend.append(item);
   }
@@ -766,10 +771,11 @@ function drawRatingHistory(chart, legend, series) {
   const left = 44, right = chart.width - 34, top = 23, bottom = chart.height - 44;
   const first = Math.min(...points.map(point => point.time));
   const last = Math.max(...points.map(point => point.time));
-  const min = Math.min(...points.map(point => point.elo));
-  const max = Math.max(...points.map(point => point.elo));
-  const step = Math.max(10, Math.ceil(Math.max(1, max - min) / 40) * 10);
-  const low = Math.floor(min / step) * step - step;
+  const min = Math.min(...points.map(point => point.value));
+  const max = Math.max(...points.map(point => point.value));
+  const increment = unit === 'Elo' ? 10 : 1;
+  const step = Math.max(increment, Math.ceil((unit === 'Elo' ? max - min : max) / (4 * increment)) * increment);
+  const low = unit === 'Elo' ? Math.floor(min / step) * step - step : 0;
   const high = Math.ceil(max / step) * step + step;
   const x = time => first === last ? (left + right) / 2 : left + (time - first) * (right - left) / (last - first);
   const y = elo => bottom - (elo - low) * (bottom - top) / (high - low);
@@ -797,7 +803,7 @@ function drawRatingHistory(chart, legend, series) {
   ctx.lineTo(right, bottom);
   ctx.stroke();
   ctx.textAlign = 'left';
-  ctx.fillText('Elo', 4, 10);
+  ctx.fillText(unit, 4, 10);
   ctx.textAlign = 'center';
   ctx.fillText('Date', (left + right) / 2, chart.height - 9);
   const ticks = [first, (first + last) / 2, last];
@@ -821,14 +827,14 @@ function drawRatingHistory(chart, legend, series) {
     ctx.setLineDash(dash);
     ctx.beginPath();
     path.forEach((point, index) => {
-      if (index === 0) ctx.moveTo(x(point.time), y(point.elo));
-      else ctx.lineTo(x(point.time), y(point.elo));
+      if (index === 0) ctx.moveTo(x(point.time), y(point.value));
+      else ctx.lineTo(x(point.time), y(point.value));
     });
     ctx.stroke();
     ctx.setLineDash([]);
     for (const point of path) {
       ctx.beginPath();
-      ctx.arc(x(point.time), y(point.elo), 2.4, 0, Math.PI * 2);
+      ctx.arc(x(point.time), y(point.value), 2.4, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -848,9 +854,70 @@ function dailyRatingPoints(games) {
     );
     const time = Date.UTC(Number(year), Number(month) - 1, Number(day));
     const last = days.get(time);
-    if (!last || playedAt > last.playedAt) days.set(time, {time, playedAt, elo: game.elo});
+    if (!last || playedAt > last.playedAt) days.set(time, {time, playedAt, value: game.elo});
   }
   return [...days.values()].sort((a, b) => a.time - b.time);
+}
+
+function installAccuracy(id, profileRequest, details) {
+  const mode = document.getElementById('accuracy-mode');
+  const scope = document.getElementById('accuracy-scope');
+  const status = document.getElementById('accuracy-status');
+  const table = document.getElementById('accuracy-summary');
+  const body = table.tBodies[0];
+  const chart = document.getElementById('accuracy-chart');
+  const legend = document.getElementById('accuracy-legend');
+  const format = new Intl.NumberFormat(undefined, {maximumFractionDigits: 2});
+  table.hidden = chart.hidden = legend.hidden = true;
+  status.textContent = '';
+  details.hidden = false;
+  let load;
+
+  async function render() {
+    if (!details.open) return;
+    if (!load) {
+      status.textContent = 'Loading accuracy…';
+      load = fetch('/api/player-accuracy?id=' + encodeURIComponent(id), {signal: AbortSignal.timeout(6000)})
+        .then(async response => {
+          if (!response.ok) throw new Error();
+          return (await response.json()).days;
+        }).catch(() => null);
+    }
+    const days = await load;
+    if (profileRequest !== playerProfileRequest || !details.open) return;
+    if (!days) {
+      status.textContent = 'Accuracy is currently unavailable.';
+      load = null;
+      return;
+    }
+    const first = scope.value === 'first';
+    const runsKey = first ? 'first_runs' : 'runs';
+    const totalKey = first ? 'first_total' : 'total';
+    const modeDays = days.filter(day => day.mode === mode.value);
+    body.replaceChildren();
+    const series = Object.keys(historyStyles).map(size => {
+      const byDay = modeDays.filter(day => day.size === size);
+      const row = body.insertRow();
+      const label = document.createElement('th');
+      label.scope = 'row';
+      label.textContent = sizeLabels[size];
+      row.append(label);
+      for (const [runs, total] of [['first_runs', 'first_total'], ['runs', 'total']]) {
+        const count = byDay.reduce((sum, day) => sum + day[runs], 0);
+        const jumps = byDay.reduce((sum, day) => sum + day[total], 0);
+        row.insertCell().textContent = count ? format.format(jumps / count) : '—';
+      }
+      return {size, points: byDay.filter(day => day[runsKey]).map(day => ({
+        time: Date.parse(day.day), value: day[totalKey] / day[runsKey]
+      }))};
+    });
+    table.hidden = false;
+    legend.hidden = !series.some(entry => entry.points.length);
+    drawHistory(chart, legend, series, 'Extra jumps');
+    status.textContent = chart.hidden ? 'No completed attempts in this view yet.' : '';
+  }
+
+  details.ontoggle = mode.onchange = scope.onchange = () => void render();
 }
 
 function installRatingHistory(id, sizePicker, profileRequest) {
@@ -878,7 +945,7 @@ function installRatingHistory(id, sizePicker, profileRequest) {
       points: dailyRatingPoints(result.value || [])
     }));
     legend.hidden = false;
-    drawRatingHistory(chart, legend, series);
+    drawHistory(chart, legend, series, 'Elo');
     chartStatus.textContent = series.some(entry => entry.points.length) ? ''
       : series.every(entry => entry.failed) ? 'Rating history is unavailable.' : 'No ranked games yet.';
     list.replaceChildren();

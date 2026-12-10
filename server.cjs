@@ -17,6 +17,33 @@ const types = {
   'spiel.webmanifest': 'application/manifest+json'
 };
 
+function optimalJumps(course) {
+  const pawns = new Map([...course.pawns].map((cell, index) => [cell, 1 << index]));
+  const fragile = new Map([...course.fragile].map((cell, index) => [cell, 1 << (index + pawns.size)]));
+  const allPawns = (1 << pawns.size) - 1;
+  const stride = course.width * course.height;
+  const edges = new Map([...course.platforms].map(cell => [
+    cell, neighbors(cell, course).filter(next => course.platforms.has(next))
+  ]));
+  // Each state encodes the tile, captured pawns, and single-use tiles already visited.
+  const queue = [course.start];
+  const distance = new Map([[course.start, 0]]);
+  for (const state of queue) {
+    const cell = state % stride;
+    const mask = Math.floor(state / stride);
+    const jumps = distance.get(state);
+    if (cell === course.goal && (mask & allPawns) === allPawns) return jumps;
+    for (const next of edges.get(cell)) {
+      if (mask & (fragile.get(next) ?? 0)) continue;
+      const nextState = (mask | (fragile.get(next) ?? 0) | (pawns.get(next) ?? 0)) * stride + next;
+      if (distance.has(nextState)) continue;
+      distance.set(nextState, jumps + 1);
+      queue.push(nextState);
+    }
+  }
+  return null;
+}
+
 function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseSecretKey} = {}) {
   const presence = new Map();
   const presenceLifetime = 90_000;
@@ -286,6 +313,37 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     });
   }
 
+  const accuracyStarts = new Map();
+  function trackAttempt(account, mode, size, seed) {
+    if (!ratingsEnabled || !account) return null;
+    const map = mapId(size, seed);
+    const key = account + ':' + mode + ':' + map;
+    const params = {p_attempt: randomUUID(), p_account: account, p_mode: mode, p_size: size, p_map: map};
+    const started = (accuracyStarts.get(key) ?? Promise.resolve()).then(() =>
+      ratingsRequest('rpc/sprungwerk_accuracy_start', params)
+    ).catch(() => false).finally(() => {
+      if (accuracyStarts.get(key) === started) accuracyStarts.delete(key);
+    });
+    accuracyStarts.set(key, started);
+    return {account, id: params.p_attempt, started};
+  }
+
+  async function saveAccuracy(attempt, course, jumps) {
+    if (!attempt || !(await attempt.started)) return;
+    const optimal = optimalJumps(course);
+    if (optimal === null) return;
+    await ratingsRequest('rpc/sprungwerk_accuracy_finish', {
+      p_attempt: attempt.id, p_extra: Math.max(0, jumps - optimal)
+    }).catch(error => console.warn('Could not save jump accuracy:', error.message));
+  }
+
+  function trackRound(room) {
+    for (const player of room.players) {
+      const account = room.accounts[player.id];
+      player.accuracy = trackAttempt(account?.guest ? null : account?.id, 'versus', room.size, room.seed);
+    }
+  }
+
   async function playerElos(id) {
     if (!ratingsEnabled) return null;
     return ratingsRequest('rpc/sprungwerk_player_elos', {p_account: id}).catch(() => null);
@@ -455,11 +513,11 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const casual = data.action === 'quick-guest';
     const size = data.size ?? 'extra';
     if (!Object.hasOwn(sizes, size)) return [400, {error: 'Invalid course size.'}];
-    const identity = casual ? {id: randomUUID()} : await verifiedIdentity(req);
+    const identity = casual && !req.headers.authorization ? {id: randomUUID(), guest: true} : await verifiedIdentity(req);
     if (identity.error) return [identity.status, {error: identity.error}];
 
     const {account, profile} = casual
-      ? {account: {id: identity.id, name: 'Guest', elos: null}, profile: {name: 'Guest', elo: null}}
+      ? {account: {id: identity.id, guest: identity.guest, name: 'Guest', elos: null}, profile: {name: 'Guest', elo: null}}
       : await memberFromIdentity(identity, size);
     const received = Date.now();
     const existing = [...searches.values()].find(search => search.account === identity.id &&
@@ -499,6 +557,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     room.patrol = room.patrols[room.piece];
     room.patrolTick = -1;
     room.start = now + 3000;
+    trackRound(room);
     room.startElos = room.profiles.map(profile => profile.elo);
     room.round++;
     room.revision++;
@@ -555,7 +614,8 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       const start = now + 3000;
       const ticket = randomBytes(24).toString('hex');
       runs.set(ticket, {account: identity.id, name: identity.user_metadata?.display_name || '',
-        day, map, start, expires: now + 30 * 60_000});
+        day, map, start, expires: now + 30 * 60_000,
+        accuracy: solo ? trackAttempt(identity.id, 'solo', map.size, map.seed) : null});
       return [200, {ticket, day, now, start}];
     }
 
@@ -567,6 +627,9 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       const error = validateRun(run, data.moves, received);
       if (error) return [400, {error}];
       run.timeMs = Math.max(1, received - run.start);
+      if (run.accuracy) void saveAccuracy(
+        run.accuracy, makeCourse(run.map.seed, run.map.size, true), data.moves.length
+      );
     }
     try {
       const id = solo ? mapId(run.map.size, run.map.seed) : null;
@@ -752,6 +815,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       room.round++;
       room.revision++;
       room.start = now + 3000;
+      trackRound(room);
       room.startElos = room.profiles.map(profile => profile.elo);
       room.patrolTick = -1;
       room.winner = null;
@@ -761,7 +825,10 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const active = !room.ended && !complete(room) && room.start !== null && now >= room.start &&
       !done(player) && data.round === room.round;
     if (active && action === 'restart-run' && data.attempt === player.attempt) {
-      Object.assign(player, freshPlayer(player.token, player.id, room.course), {attempt: player.attempt + 1});
+      const accuracy = player.accuracy && trackAttempt(
+        player.accuracy.account, 'versus', room.size, room.seed
+      );
+      Object.assign(player, freshPlayer(player.token, player.id, room.course), {attempt: player.attempt + 1, accuracy});
       room.revision++;
     }
     if (active && action === 'give-up') {
@@ -785,6 +852,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       if (player.cell === room.course.goal && player.pawns.size === 0) {
         player.finishedAt = Date.now();
         award(room, player.id);
+        void saveAccuracy(player.accuracy, room.course, player.moves);
       }
     }
     return [200, view(room, player)];
@@ -855,6 +923,16 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
         return respond(res, 200, {players});
       } catch {
         return respond(res, 503, {error: 'The medal leaderboard is currently unavailable.'});
+      }
+    }
+    if (path === '/api/player-accuracy' && req.method === 'GET') {
+      const id = url.searchParams.get('id') || '';
+      if (!uuidPattern.test(id)) return respond(res, 400, {error: 'Invalid player ID.'});
+      try {
+        const days = await ratingsRequest('rpc/sprungwerk_accuracy_history', {p_account: id});
+        return respond(res, 200, {days});
+      } catch {
+        return respond(res, 503, {error: 'Accuracy is currently unavailable.'});
       }
     }
     if (path === '/api/player-profile' && req.method === 'GET') {
@@ -977,7 +1055,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   });
 }
 
-module.exports = {createServer};
+module.exports = {createServer, optimalJumps};
 if (require.main === module) {
   const port = Number(process.env.PORT || process.env.SPRUNGWERK_PORT || 3218);
   createServer({
