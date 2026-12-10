@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.14.3">
-<script src="qrcode.js?v=3.14.3" defer></script>
-<script src="supabase.js?v=3.14.3" defer></script>
-<script src="account.js?v=3.14.3" defer></script>
-<script src="versus.js?v=3.14.3" defer></script>
-<script src="spiel.js?v=3.14.3" defer></script>
+<link rel="stylesheet" href="style.css?v=3.15.0">
+<script src="qrcode.js?v=3.15.0" defer></script>
+<script src="supabase.js?v=3.15.0" defer></script>
+<script src="account.js?v=3.15.0" defer></script>
+<script src="versus.js?v=3.15.0" defer></script>
+<script src="spiel.js?v=3.15.0" defer></script>
 </head>
 <body>
 <header class="top">
@@ -391,12 +391,28 @@
     <div id="player-profile-content">
       <p id="player-status" role="status"></p>
       <div id="player-stats"></div>
+      <details id="player-accuracy" hidden>
+        <summary>Accuracy</summary>
+        <p>Average extra jumps above the shortest valid route. Lower is better.</p>
+        <div class="versus-actions">
+          <label>Mode <select id="accuracy-mode"><option value="solo">Solo</option><option value="versus">Versus</option></select></label>
+          <label>History <select id="accuracy-scope"><option value="overall">Overall</option><option value="first">First try</option></select></label>
+        </div>
+        <p id="accuracy-status" role="status"></p>
+        <table id="accuracy-summary" hidden>
+          <thead><tr><th scope="col">Map size</th><th scope="col">First try</th><th scope="col">Overall</th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <canvas id="accuracy-chart" width="420" height="180" hidden role="img"
+          aria-label="Average extra jumps per day by map size" aria-describedby="accuracy-legend"></canvas>
+        <ul id="accuracy-legend" class="history-legend" hidden></ul>
+      </details>
       <details id="player-history" hidden>
         <summary>Rating history</summary>
         <p id="player-history-chart-status" role="status"></p>
         <canvas id="player-history-chart" width="420" height="180" hidden role="img"
           aria-label="Elo by date for Small, Medium, Large and Very large" aria-describedby="player-history-legend"></canvas>
-        <ul id="player-history-legend" hidden></ul>
+        <ul id="player-history-legend" class="history-legend" hidden></ul>
         <label>Game list by map size
           <select id="player-history-size"><option value="small">Small</option><option value="medium">Medium</option><option value="large">Large</option><option value="extra">Very large</option></select>
         </label>
