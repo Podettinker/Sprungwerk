@@ -39,6 +39,9 @@ function installVersus(game) {
     const jumps = data.player.finishedAt === null ? '' : data.player.moves + (data.player.moves === 1 ? ' jump' : ' jumps');
     get('versus-result-text').textContent = [jumps, versusTimeGap(data), data.complete ? '' : 'Your opponent can still finish.']
       .filter(Boolean).join(' · ');
+    const accuracy = get('versus-result-accuracy');
+    accuracy.textContent = accuracyLabel(data.player.extraJumps);
+    accuracy.hidden = !accuracy.textContent;
     result.classList.toggle('winner', won);
     const rematch = get('result-rematch');
     get('rematch-actions').hidden = !data.quick || !data.complete;

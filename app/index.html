@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.15.0">
-<script src="qrcode.js?v=3.15.0" defer></script>
-<script src="supabase.js?v=3.15.0" defer></script>
-<script src="account.js?v=3.15.0" defer></script>
-<script src="versus.js?v=3.15.0" defer></script>
-<script src="spiel.js?v=3.15.0" defer></script>
+<link rel="stylesheet" href="style.css?v=3.15.1">
+<script src="qrcode.js?v=3.15.1" defer></script>
+<script src="supabase.js?v=3.15.1" defer></script>
+<script src="account.js?v=3.15.1" defer></script>
+<script src="versus.js?v=3.15.1" defer></script>
+<script src="spiel.js?v=3.15.1" defer></script>
 </head>
 <body>
 <header class="top">
@@ -209,6 +209,7 @@
   <dialog id="versus-result" aria-labelledby="versus-result-title">
     <h2 id="versus-result-title"></h2>
     <p id="versus-result-text"></p>
+    <p id="versus-result-accuracy" hidden></p>
     <p id="versus-rating"></p>
     <div class="versus-actions">
       <form method="dialog"><button class="secondary">Close</button></form>
@@ -269,6 +270,7 @@
   <dialog id="run-result" class="winner" aria-labelledby="run-result-title">
     <h2 id="run-result-title">Course complete!</h2>
     <p id="run-result-stats"></p>
+    <p id="run-result-accuracy" hidden></p>
     <p id="run-result-daily" role="status" hidden></p>
     <div class="versus-actions">
       <button id="run-retry" type="button" class="secondary">Try again</button>
