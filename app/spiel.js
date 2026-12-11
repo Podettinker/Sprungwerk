@@ -331,6 +331,12 @@ if (typeof document !== 'undefined') {
     const track = daily ? 'large:daily:' + daily.id : sizeName + ':' + level;
     return track + (soloEnemy ? ':' + soloEnemy : '') + (usedHints ? ':guided' : ':plain');
   };
+  let rankedGhostId = null;
+
+  function savedGhost() {
+    return rankedGhostId ? ghosts[rankedGhostId] : (dailyRun || soloRun) ? undefined : ghosts[recordId()];
+  }
+
   let course, position, moves, started, elapsed, finished, medal, frame, remainingPawns, available;
 
   function format(ms) {
@@ -495,8 +501,14 @@ if (typeof document !== 'undefined') {
       elapsed = result.timeMs;
       rankedBest = result.best;
       timeLabel = 'This run';
-      if (ghosts[id] === recording) {
-        recording.at(-1).officialTime = result.timeMs;
+      const previousTime = ghosts[rankedGhostId]?.at(-1).at;
+      const localTime = recording.at(-1).at;
+      if (rankedGhostId && localTime > 0 && (previousTime === undefined || result.timeMs < previousTime)) {
+        // Align replay timestamps with the official finish time used by the leaderboard.
+        const scale = result.timeMs / localTime;
+        const replay = recording.map(({cell, at}) => ({cell, at: at * scale}));
+        replay.at(-1).at = result.timeMs;
+        ghosts[rankedGhostId] = replay;
         write(ghostsKey, ghosts);
       }
       if (Number.isInteger(result.place)) {
@@ -654,8 +666,8 @@ if (typeof document !== 'undefined') {
 
     const ghostFinish = ghostRun?.at(-1);
     get('ghost-description').textContent = ghostFinish
-      ? 'Previous ghost (' + (ghostFinish.officialTime == null ? 'local' : 'ranked') + '): ' +
-        format(ghostFinish.officialTime ?? ghostFinish.at)
+      ? 'Previous ghost (' + (rankedGhostId ? 'ranked' : 'local') + '): ' +
+        format(ghostFinish.at)
       : 'Finish a run to unlock your ghost.';
 
     const lockedBoard = finished || (versus ? !raceReady : countdown);
@@ -741,7 +753,7 @@ if (typeof document !== 'undefined') {
           : ' · ' + Math.abs(difference).toFixed(2).replace('.', ',') + ' s ' +
             (difference < 0 ? 'ahead of' : 'behind') + ' your ghost';
       }
-      if (reference === undefined || elapsed < reference) {
+      if (!officialRun && (reference === undefined || elapsed < reference)) {
         ghosts[id] = recording;
         write(ghostsKey, ghosts);
       }
@@ -792,7 +804,10 @@ if (typeof document !== 'undefined') {
     available = new Set(course.platforms);
     recording = [{cell: position, at: 0}];
     usedHints = showHints;
-    ghostRun = ghosts[recordId()];
+    const account = officialRun && window.sprungwerkAccount?.playerId();
+    const rankedTrack = daily ? 'daily:' + daily.id : mapId(sizeName, level);
+    rankedGhostId = account ? 'ranked:' + account + ':' + rankedTrack : null;
+    ghostRun = savedGhost();
     ghostIndex = 0;
     moves = 0;
     elapsed = 0;
@@ -840,7 +855,7 @@ if (typeof document !== 'undefined') {
     if (window.sprungwerkAccount?.moveHints() == null) write('sprungwerk.moveHints', showHints);
     if (!finished && (countdown || showHints && !usedHints)) {
       usedHints = showHints;
-      ghostRun = ghosts[recordId()];
+      ghostRun = savedGhost();
       ghostIndex = 0;
     }
     render(false);
