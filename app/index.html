@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.16.0">
-<script src="qrcode.js?v=3.16.0" defer></script>
-<script src="supabase.js?v=3.16.0" defer></script>
-<script src="account.js?v=3.16.0" defer></script>
-<script src="versus.js?v=3.16.0" defer></script>
-<script src="spiel.js?v=3.16.0" defer></script>
+<link rel="stylesheet" href="style.css?v=3.17.0">
+<script src="qrcode.js?v=3.17.0" defer></script>
+<script src="supabase.js?v=3.17.0" defer></script>
+<script src="account.js?v=3.17.0" defer></script>
+<script src="versus.js?v=3.17.0" defer></script>
+<script src="spiel.js?v=3.17.0" defer></script>
 </head>
 <body>
 <header class="top">
@@ -77,6 +77,7 @@
           <button class="secondary" type="button" data-match-mode="casual" data-size="large">Large</button>
           <button class="secondary" type="button" data-match-mode="casual" data-size="extra">Very large</button>
         </div>
+        <button id="correspondence-open" class="secondary" type="button">Correspondence</button>
       </section>
       <section id="daily-setup" class="panel mode-setup" aria-labelledby="daily-title">
         <h2 id="daily-title">Daily race</h2>
@@ -128,7 +129,7 @@
           <legend>Race rules</legend>
           <div class="room-settings-grid">
             <label>Players
-              <select id="versus-capacity" aria-describedby="versus-capacity-note"><option value="2">2 players</option><option value="3">3 players</option></select>
+              <select id="versus-capacity" aria-describedby="versus-capacity-note"><option value="2">2 players</option><option value="3">3 players</option><option value="4">4 players</option><option value="5">5 players</option><option value="6">6 players</option><option value="7">7 players</option><option value="8">8 players</option></select>
             </label>
             <label>Rating
               <select id="versus-rated"><option value="unranked">Unranked</option><option value="ranked">Ranked</option></select>
@@ -143,7 +144,7 @@
               <select id="versus-target"><option>1</option><option selected>3</option><option>5</option><option>10</option></select>
             </label>
           </div>
-          <p id="versus-capacity-note" hidden>Three-player races are unranked and use the same red pieces for everyone.</p>
+          <p id="versus-capacity-note" hidden>Rooms with more than two players are unranked.</p>
           <label class="room-hints"><input id="versus-hints" type="checkbox" checked> Show legal moves</label>
         </fieldset>
         <fieldset class="room-settings-group">
@@ -162,11 +163,29 @@
             </label>
           </div>
           <div id="versus-extra-fields" class="room-settings-grid" hidden>
-            <label>Extra red pieces for host
+            <label><span>Extra red pieces for player 1</span>
               <input id="versus-extra-host" type="number" min="0" max="4" value="0">
             </label>
-            <label>Extra red pieces for guest
+            <label><span>Extra red pieces for player 2</span>
               <input id="versus-extra-guest" type="number" min="0" max="4" value="0">
+            </label>
+            <label><span>Extra red pieces for player 3</span>
+              <input id="versus-extra-3" type="number" min="0" max="4" value="0">
+            </label>
+            <label><span>Extra red pieces for player 4</span>
+              <input id="versus-extra-4" type="number" min="0" max="4" value="0">
+            </label>
+            <label><span>Extra red pieces for player 5</span>
+              <input id="versus-extra-5" type="number" min="0" max="4" value="0">
+            </label>
+            <label><span>Extra red pieces for player 6</span>
+              <input id="versus-extra-6" type="number" min="0" max="4" value="0">
+            </label>
+            <label><span>Extra red pieces for player 7</span>
+              <input id="versus-extra-7" type="number" min="0" max="4" value="0">
+            </label>
+            <label><span>Extra red pieces for player 8</span>
+              <input id="versus-extra-8" type="number" min="0" max="4" value="0">
             </label>
           </div>
           <small id="versus-red-limit" aria-live="polite"></small>
@@ -278,8 +297,38 @@
     <p id="run-result-daily" role="status" hidden></p>
     <div class="versus-actions">
       <button id="run-retry" type="button" class="secondary">Try again</button>
+      <button id="run-challenge" type="button" class="secondary" hidden>View challenge</button>
+      <button id="run-save-challenge" type="button" class="secondary" hidden>Retry saving</button>
       <button id="run-next" type="button" class="secondary">Next course</button>
       <form method="dialog"><button class="secondary">Close</button></form>
+    </div>
+  </dialog>
+  <dialog id="correspondence-dialog" aria-labelledby="correspondence-title">
+    <div class="account-head">
+      <h2 id="correspondence-title">Correspondence</h2>
+      <form method="dialog"><button class="secondary" aria-label="Close correspondence">×</button></form>
+    </div>
+    <p id="correspondence-status" role="status"></p>
+    <div id="correspondence-lobby">
+      <form id="correspondence-create" class="account-form">
+        <label>Opponent <select id="correspondence-friend"><option value="">Anyone with the invite link</option></select></label>
+        <label>Map size <select id="correspondence-size"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option><option value="extra">Very large</option></select></label>
+        <label>Number of maps <input id="correspondence-count" type="number" min="1" max="50" value="5" required></label>
+        <button class="secondary">Create challenge</button>
+      </form>
+      <h3>Your challenges</h3>
+      <ul id="correspondence-list"></ul>
+    </div>
+    <div id="correspondence-detail" hidden>
+      <p id="correspondence-progress"></p>
+      <div class="versus-actions">
+        <button id="correspondence-join" class="secondary" type="button" hidden>Accept challenge</button>
+        <button id="correspondence-start" class="secondary" type="button" hidden>Play next map</button>
+        <button id="correspondence-copy" class="secondary" type="button" hidden>Copy invite link</button>
+        <button id="correspondence-back" class="secondary" type="button">All challenges</button>
+      </div>
+      <ol id="correspondence-results"></ol>
+      <p id="correspondence-score"></p>
     </div>
   </dialog>
   <dialog id="account-dialog" aria-labelledby="account-title">

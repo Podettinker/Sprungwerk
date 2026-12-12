@@ -278,9 +278,14 @@ if (typeof document !== 'undefined') {
   ghostMarker.setAttribute('aria-hidden', 'true');
   ghostMarker.textContent = '♞';
   ghostMarker.hidden = true;
-  const secondOpponent = ghostMarker.cloneNode(true);
-  secondOpponent.classList.add('opponent-marker', 'second-opponent');
+  const extraOpponents = Array.from({length: 6}, () => {
+    const marker = ghostMarker.cloneNode(true);
+    marker.classList.add('opponent-marker', 'second-opponent');
+    return marker;
+  });
+  const opponentMarkers = [ghostMarker, ...extraOpponents];
   let recording, ghostRun, ghostIndex;
+  let correspondenceRun = null;
   const defaultHints = () => window.sprungwerkAccount?.moveHints() ?? (read('sprungwerk.moveHints') !== false);
   let showHints = defaultHints();
   let usedHints = showHints;
@@ -367,18 +372,21 @@ if (typeof document !== 'undefined') {
 
   function updateGhost() {
     ghostMarker.classList.toggle('opponent-marker', versus);
+    get('board').classList.toggle('group-race', versus && race?.capacity > 2);
     if (versus) {
-      for (const [index, marker] of [ghostMarker, secondOpponent].entries()) {
+      for (const [index, marker] of opponentMarkers.entries()) {
         const opponent = race?.opponents[index];
         marker.hidden = !opponent || opponent.gaveUp || !raceReady;
         if (!marker.hidden) {
-          marker.textContent = race.capacity === 3 ? String(opponent.id + 1) : '♞';
-          placeMarker(opponent.cell, marker, index ? 0.26 : 0.79);
+          const label = race.capacity > 2 ? String(opponent.id + 1) : '♞';
+          if (marker.textContent !== label) marker.textContent = label;
+          const offsets = [[.79,.24],[.24,.24],[.79,.78],[.24,.78],[.5,.12],[.88,.5],[.12,.5]];
+          placeMarker(opponent.cell, marker, ...offsets[index]);
         }
       }
       return;
     }
-    secondOpponent.hidden = true;
+    for (const marker of extraOpponents) marker.hidden = true;
     ghostMarker.textContent = '♞';
     ghostMarker.hidden = !ghostRun || !ghostToggle.checked || finished;
     if (ghostMarker.hidden) return;
@@ -388,9 +396,9 @@ if (typeof document !== 'undefined') {
     placeMarker(ghostRun[ghostIndex].cell);
   }
 
-  function placeMarker(cell, marker = ghostMarker, inset = 0.79) {
+  function placeMarker(cell, marker = ghostMarker, inset = 0.79, top = 0.24) {
     marker.style.left = ((cell % course.width + inset) / course.width * 100) + '%';
-    marker.style.top = ((Math.floor(cell / course.width) + 0.24) / course.height * 100) + '%';
+    marker.style.top = ((Math.floor(cell / course.width) + top) / course.height * 100) + '%';
   }
 
   ghostToggle.addEventListener('change', () => {
@@ -637,28 +645,28 @@ if (typeof document !== 'undefined') {
   function render(focusCell) {
     const hints = versus ? versusHints : soloHintsEnabled();
     get('course').textContent = versus ? 'Live race' : daily ? 'Daily race' : '';
-    get('level').textContent = versus ? '' : daily ? daily.label : 'Course ' + level;
-    mapInfo.hidden = versus || Boolean(daily);
+    get('level').textContent = versus ? '' : correspondenceRun ? 'Challenge · Map ' + correspondenceRun.index : daily ? daily.label : 'Course ' + level;
+    mapInfo.hidden = versus || Boolean(daily || correspondenceRun);
     if (!mapInfo.hidden) {
       const id = mapId(sizeName, level);
       mapLink.textContent = id;
       mapLink.href = '?map=' + id;
       mapLink.setAttribute('aria-label', 'Open map ' + id);
     }
-    get('size').disabled = versus || Boolean(daily);
-    get('size').hidden = Boolean(daily);
-    get('new').hidden = versus || Boolean(daily);
+    get('size').disabled = versus || Boolean(daily || correspondenceRun);
+    get('size').hidden = Boolean(daily || correspondenceRun);
+    get('new').hidden = versus || Boolean(daily || correspondenceRun);
     hintsToggle.disabled = versus;
     hintsToggle.setAttribute('aria-pressed', String(hints));
     get('hints-state').textContent = hints ? 'On' : 'Off';
-    get('restart').hidden = versus;
-    get('medal-panel').hidden = versus;
-    get('ghost-panel').hidden = versus;
+    get('restart').hidden = versus || Boolean(correspondenceRun);
+    get('medal-panel').hidden = versus || Boolean(correspondenceRun);
+    get('ghost-panel').hidden = versus || Boolean(correspondenceRun);
     get('moves').textContent = moves + (moves === 1 ? ' jump' : ' jumps');
     get('pawns').textContent = (course.pawns.size - remainingPawns.size) + '/' + course.pawns.size + ' pawns';
     const ranked = Boolean(dailyRun || soloRun);
     const best = ranked ? rankedBest : records[recordId()];
-    get('best').hidden = versus || (ranked && best == null);
+    get('best').hidden = versus || Boolean(correspondenceRun) || (ranked && best == null);
     get('best').textContent = best == null ? 'Personal best —' :
       (ranked ? 'Your ranked best ' : 'Personal best ') + format(best);
     updateTime();
@@ -725,7 +733,7 @@ if (typeof document !== 'undefined') {
       }
       if (!tile.disabled) tile.addEventListener('click', event => jump(cell, event.detail === 0));
       return tile;
-    }), ghostMarker, secondOpponent, enemyMarker, extraMarkers);
+    }), ...opponentMarkers, enemyMarker, extraMarkers);
     updateGhost();
     if (focusCell) (board.querySelector('.possible, .current:not(:disabled)') || (versus ? get('versus-leave') : get('restart'))).focus();
   }
@@ -743,7 +751,7 @@ if (typeof document !== 'undefined') {
     position = hit ? course.start : cell;
     elapsed = now - started;
     recording.push({cell: position, at: elapsed});
-    if (soloRun) soloMoves.push([cell, Math.floor(elapsed)]);
+    if (soloRun || correspondenceRun) soloMoves.push([cell, Math.floor(elapsed)]);
     moves++;
     remainingPawns.delete(position);
     get('status').textContent = hit ? 'A red piece caught you. Back to the start!' : '';
@@ -763,7 +771,7 @@ if (typeof document !== 'undefined') {
           : ' · ' + Math.abs(difference).toFixed(2).replace('.', ',') + ' s ' +
             (difference < 0 ? 'ahead of' : 'behind') + ' your ghost';
       }
-      if (!officialRun && (reference === undefined || elapsed < reference)) {
+      if (!officialRun && !correspondenceRun && (reference === undefined || elapsed < reference)) {
         ghosts[id] = recording;
         write(ghostsKey, ghosts);
       }
@@ -771,9 +779,15 @@ if (typeof document !== 'undefined') {
       accuracy.textContent = daily ? '' : accuracyLabel(extraJumps(course, moves));
       accuracy.hidden = !accuracy.textContent;
       get('run-result-title').textContent = daily ? 'Daily race complete!' : 'Course complete!';
-      get('run-next').hidden = Boolean(daily);
+      get('run-next').hidden = Boolean(daily || correspondenceRun);
+      get('run-retry').hidden = Boolean(correspondenceRun);
+      get('run-challenge').hidden = !correspondenceRun;
+      get('run-save-challenge').hidden = true;
       dailyResult.hidden = !officialRun;
-      if (officialRun) {
+      if (correspondenceRun) {
+        get('run-result-stats').textContent = jumpsLabel();
+        void saveChallengeRun(correspondenceRun, soloMoves, runGeneration);
+      } else if (officialRun) {
         finishPending = true;
         get('status').textContent = '';
         get('run-result-stats').textContent = jumpsLabel();
@@ -799,12 +813,12 @@ if (typeof document !== 'undefined') {
     soloRun = daily ? null : officialRun;
     soloMoves = [];
     soloBoardRequest++;
-    soloBoard.hidden = !(startClock && !daily && !versus);
+    soloBoard.hidden = !(startClock && !daily && !versus && !correspondenceRun);
     countdown = startClock && delay > 0;
     paintCountdown(countdown ? delay : 0);
     dailyBoard.hidden = !(daily && officialRun);
     course = daily ? makeCourse(daily.seed, 'large', true) : makeCourse(level, sizeName, true);
-    const enemy = daily ? {piece: null, patrol: []} : soloPatrolFor(course, level);
+    const enemy = daily || correspondenceRun ? {piece: null, patrol: []} : soloPatrolFor(course, level);
     soloEnemy = enemy.piece;
     soloPatrol = enemy.patrol;
     soloPatrolTick = -1;
@@ -817,7 +831,7 @@ if (typeof document !== 'undefined') {
     const account = officialRun && window.sprungwerkAccount?.playerId();
     const rankedTrack = daily ? 'daily:' + daily.id : mapId(sizeName, level);
     rankedGhostId = account ? 'ranked:' + account + ':' + rankedTrack : null;
-    ghostRun = savedGhost();
+    ghostRun = correspondenceRun ? null : savedGhost();
     ghostIndex = 0;
     moves = 0;
     elapsed = 0;
@@ -865,7 +879,7 @@ if (typeof document !== 'undefined') {
     if (window.sprungwerkAccount?.moveHints() == null) write('sprungwerk.moveHints', showHints);
     if (!finished && (countdown || showHints && !usedHints)) {
       usedHints = showHints;
-      ghostRun = savedGhost();
+      ghostRun = correspondenceRun ? null : savedGhost();
       ghostIndex = 0;
     }
     render(false);
@@ -963,12 +977,180 @@ if (typeof document !== 'undefined') {
       get('download').hidden = !response.ok;
     }).catch(() => {});
   }
+  const challengeDialog = get('correspondence-dialog');
+  const challengeStatus = get('correspondence-status');
+  const challengeLobby = get('correspondence-lobby');
+  const challengeDetail = get('correspondence-detail');
+  let challengeViewRequest = 0;
+  let challengeView;
+
+  async function challengeRequest(action, data = {}) {
+    const token = await window.sprungwerkAccount?.accessToken();
+    if (!token) throw new Error('Log in to play correspondence.');
+    return dailyRequest('correspondence-' + action, data, token);
+  }
+
+  function displayChallenge(data) {
+    challengeView = data;
+    challengeLobby.hidden = true;
+    challengeDetail.hidden = false;
+    const opponent = data.host ? data.guestName : data.hostName;
+    const ownDone = data.host ? data.hostDone : data.guestDone;
+    get('correspondence-progress').textContent = (opponent || 'Waiting for opponent') + ' · ' +
+      ownDone + '/' + data.count + ' maps played' + (data.accepted ? '' : ' · Awaiting acceptance');
+    get('correspondence-join').hidden = data.host || data.accepted;
+    get('correspondence-start').hidden = !(data.host || data.accepted) || ownDone >= data.count;
+    get('correspondence-copy').hidden = !data.host || data.accepted;
+    const list = get('correspondence-results');
+    list.replaceChildren();
+    let hostWins = 0;
+    let guestWins = 0;
+    for (const [host, guest] of data.results) {
+      hostWins += Number(host < guest);
+      guestWins += Number(guest < host);
+      const row = document.createElement('li');
+      row.textContent = data.host ? format(host) + ' vs ' + format(guest) : format(guest) + ' vs ' + format(host);
+      list.append(row);
+    }
+    get('correspondence-score').textContent = data.results.length ?
+      'Maps won (you–opponent): ' + (data.host ? hostWins + '–' + guestWins : guestWins + '–' + hostWins) : '';
+  }
+
+  async function openChallenge(id) {
+    const request = ++challengeViewRequest;
+    await window.sprungwerkAccountReady;
+    if (request !== challengeViewRequest) return;
+    if (!(await window.sprungwerkAccount?.accessToken())) {
+      if (challengeDialog.open) challengeDialog.close();
+      window.sprungwerkAccount?.open();
+      return;
+    }
+    challengeLobby.hidden = challengeDetail.hidden = true;
+    challengeStatus.textContent = 'Loading challenges…';
+    if (!challengeDialog.open) challengeDialog.showModal();
+    try {
+      if (id) {
+        const challenge = await challengeRequest('view', {id});
+        if (request !== challengeViewRequest || !challengeDialog.open) return;
+        displayChallenge(challenge);
+      } else {
+        const list = get('correspondence-list');
+        const challenges = await challengeRequest('list');
+        if (request !== challengeViewRequest || !challengeDialog.open) return;
+        list.replaceChildren();
+        for (const challenge of challenges) {
+          const row = document.createElement('li');
+          const button = document.createElement('button');
+          button.className = 'secondary';
+          button.textContent = challenge.host_name + ' vs ' + (challenge.guest_name || '…') +
+            ' · ' + challenge.host_done + '/' + challenge.guest_done + ' of ' + challenge.count +
+            (challenge.accepted ? '' : ' · Pending');
+          button.onclick = () => void openChallenge(challenge.id);
+          row.append(button);
+          list.append(row);
+        }
+        challengeLobby.hidden = false;
+        const picker = get('correspondence-friend');
+        const token = await window.sprungwerkAccount.accessToken();
+        void fetch('/api/friends', {headers:{Authorization:'Bearer ' + token}, signal:AbortSignal.timeout(6000)})
+          .then(response => response.json()).then(data => {
+            if (request !== challengeViewRequest || !challengeDialog.open) return;
+            picker.length = 1;
+            for (const friend of data.friends || []) {
+              if (friend.state === 'friend') picker.add(new Option(friend.display_name || 'Friend', friend.player_id));
+            }
+          }).catch(() => {});
+      }
+      challengeStatus.textContent = '';
+    } catch (error) {
+      if (request === challengeViewRequest) challengeStatus.textContent = error.message;
+    }
+  }
+
+  get('correspondence-open').onclick = () => void openChallenge(new URLSearchParams(location.search).get('challenge'));
+  get('correspondence-back').onclick = () => void openChallenge();
+  function challengeAction(button, action) {
+    if (button.disabled) return;
+    button.disabled = true;
+    challengeStatus.textContent = '';
+    void action().catch(error => { challengeStatus.textContent = error.message; }).finally(() => { button.disabled = false; });
+  }
+  get('correspondence-create').onsubmit = event => {
+    event.preventDefault();
+    challengeAction(event.submitter, async () => {
+      const data = await challengeRequest('create', {
+        guest: get('correspondence-friend').value, size: get('correspondence-size').value,
+        count: get('correspondence-count').valueAsNumber
+      });
+      if (challengeDialog.open) displayChallenge(data);
+    });
+  };
+  get('correspondence-join').onclick = event => challengeAction(event.currentTarget, async () => {
+    const joined = await challengeRequest('join', {id: challengeView.id});
+    if (challengeDialog.open) displayChallenge(joined);
+  });
+  get('correspondence-copy').onclick = event => challengeAction(event.currentTarget, async () => {
+    const url = new URL('/', location.origin);
+    url.searchParams.set('challenge', challengeView.id);
+    try {
+      await navigator.clipboard.writeText(url.href);
+      challengeStatus.textContent = 'Invite link copied.';
+    } catch {
+      challengeStatus.textContent = url.href;
+    }
+  });
+  get('correspondence-start').onclick = event => challengeAction(event.currentTarget, async () => {
+    const id = challengeView.id;
+    const sent = performance.now();
+    const run = await challengeRequest('start', {id});
+    if (!challengeDialog.open || challengeView.id !== id || !run.index) return;
+    const delay = run.start - run.now - (performance.now() - sent) / 2;
+    challengeDialog.close();
+    correspondenceRun = {...run, id};
+    daily = null;
+    sizeName = run.size;
+    level = run.seed;
+    showHints = defaultHints();
+    get('home-screen').hidden = true;
+    get('game-layout').hidden = false;
+    reset(true, delay);
+    window.scrollTo(0, 0);
+  });
+
+  async function saveChallengeRun(run, route, generation) {
+    finishPending = true;
+    dailyResult.hidden = false;
+    dailyResult.textContent = 'Saving your time…';
+    const retry = get('run-save-challenge');
+    retry.hidden = true;
+    try {
+      const result = await challengeRequest('finish', {id:run.id, index:run.index, moves:route});
+      if (generation !== runGeneration) return;
+      elapsed = result.timeMs;
+      dailyResult.textContent = 'Time saved.';
+    } catch (error) {
+      if (generation !== runGeneration) return;
+      dailyResult.textContent = error.message;
+      retry.hidden = false;
+      retry.onclick = () => void saveChallengeRun(run, route, generation);
+    }
+    finishPending = false;
+    get('run-result-stats').textContent = format(elapsed) + ' · ' + jumpsLabel();
+    updateTime();
+  }
+  get('run-challenge').onclick = () => {
+    const id = correspondenceRun.id;
+    showHome();
+    void openChallenge(id);
+  };
+
   function showHome() {
     if (versus) {
       versusController.leave();
       return;
     }
     daily = null;
+    correspondenceRun = null;
     get('daily-status').hidden = true;
     get('home-screen').hidden = false;
     sizePicker.value = sizeName;
@@ -1079,7 +1261,7 @@ if (typeof document !== 'undefined') {
         ghostRun = null;
         render(focus);
       }
-      const playerLabel = player => (data.capacity === 3 ? (player.id + 1) + '. ' : '') +
+      const playerLabel = player => (data.capacity > 2 ? (player.id + 1) + '. ' : '') +
         (player.name || 'Guest') + (Number.isInteger(player.elo) ? ' · ' + player.elo + ' Elo' : '');
       const own = get('versus-player');
       const others = get('versus-opponent');
@@ -1090,7 +1272,7 @@ if (typeof document !== 'undefined') {
       const series = get('versus-series');
       series.hidden = data.quick || data.target <= 1 || data.opponents.length === 0;
       if (!series.hidden) {
-        const scores = data.capacity === 3 ? data.scores : [data.scores[data.player.id], data.scores[1 - data.player.id]];
+        const scores = data.capacity > 2 ? data.scores : [data.scores[data.player.id], data.scores[1 - data.player.id]];
         series.textContent = 'Series · ' + scores.join('–') + ' · First to ' + data.target;
       }
       placeEnemy(data.setup || data.ended ? null : data.enemyCell, data.piece);
@@ -1106,6 +1288,8 @@ if (typeof document !== 'undefined') {
   if (!versus) {
     showHome();
     const sharedMap = parseMapId(new URLSearchParams(location.search).get('map') || '');
-    if (sharedMap) startSolo(sharedMap.size, sharedMap.seed);
+    const challenge = new URLSearchParams(location.search).get('challenge');
+    if (challenge) void openChallenge(challenge);
+    else if (sharedMap) startSolo(sharedMap.size, sharedMap.seed);
   }
 }
