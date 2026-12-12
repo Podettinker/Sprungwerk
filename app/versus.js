@@ -37,7 +37,7 @@ function installVersus(game) {
     const won = data.winner === data.player.id;
     get('versus-result-title').textContent = won ? 'You won!' : data.player.gaveUp ? 'You forfeited' : versusWinnerName(data) + ' won';
     const jumps = data.player.finishedAt === null ? '' : data.player.moves + (data.player.moves === 1 ? ' jump' : ' jumps');
-    get('versus-result-text').textContent = [jumps, versusTimeGap(data), data.complete ? '' : data.capacity === 3 ? 'Other players can still finish.' : 'Your opponent can still finish.']
+    get('versus-result-text').textContent = [jumps, versusTimeGap(data), data.complete ? '' : data.capacity > 2 ? 'Other players can still finish.' : 'Your opponent can still finish.']
       .filter(Boolean).join(' · ');
     const accuracy = get('versus-result-accuracy');
     accuracy.textContent = accuracyLabel(data.player.extraJumps);
@@ -166,7 +166,7 @@ function installVersus(game) {
     get('versus-setup').hidden = !edit;
     get('versus-host-settings').hidden = !edit;
     get('invite-account-controls').hidden = true;
-    if (!data.quick) get('versus-title').textContent = data.ranked ? 'Private room · Ranked' : data.capacity === 3 ? 'Private room · 3 players' : 'Private room · Unranked';
+    if (!data.quick) get('versus-title').textContent = data.ranked ? 'Private room · Ranked' : data.capacity > 2 ? 'Private room · ' + data.capacity + ' players' : 'Private room · Unranked';
     get('versus-leave').hidden = false;
     get('versus-create').hidden = true;
     get('versus-join').hidden = true;
@@ -182,8 +182,12 @@ function installVersus(game) {
       get('versus-target').value = String(data.target);
       get('versus-enemy').value = data.enemy;
       get('versus-handicap').value = data.handicap || 'off';
-      get('versus-extra-host').value = data.extraHost ?? 0;
-      get('versus-extra-guest').value = data.extraGuest ?? 0;
+      const names = [data.player, ...data.opponents].map(player => [player.id, player.name]);
+      for (const [index, input] of redPieceInputs.entries()) {
+        input.value = data.extraByPlayer[index] ?? 0;
+        const name = names.find(([id]) => id === index)?.[1];
+        input.previousElementSibling.textContent = 'Extra red pieces for ' + (name || 'player ' + (index + 1));
+      }
       updateHandicapFields();
     }
     const start = get('versus-start');
@@ -355,24 +359,21 @@ function installVersus(game) {
     }
   });
   get('versus-leave').addEventListener('click', leave);
-  const redPieceInputs = [get('versus-extra-host'), get('versus-extra-guest')];
+  const redPieceInputs = [...get('versus-extra-fields').querySelectorAll('input')];
   function updateHandicapFields() {
-    const three = get('versus-capacity').value === '3';
+    const capacity = Number(get('versus-capacity').value);
     const rating = get('versus-rated');
-    const handicap = get('versus-handicap');
-    rating.disabled = handicap.disabled = three;
-    if (three) {
-      rating.value = 'unranked';
-      handicap.value = 'off';
-    }
-    get('versus-capacity-note').hidden = !three;
+    rating.disabled = capacity > 2;
+    if (rating.disabled) rating.value = 'unranked';
+    get('versus-capacity-note').hidden = !rating.disabled;
     const enemy = get('versus-enemy').value;
     const size = get('versus-size').value;
     const mode = get('versus-handicap').value;
     const maxTotal = extraRedPieceLimit(size, 'none');
     const maxExtra = extraRedPieceLimit(size, enemy);
     get('versus-extra-fields').hidden = mode !== 'manual';
-    for (const input of redPieceInputs) {
+    for (const [index, input] of redPieceInputs.entries()) {
+      input.parentElement.hidden = index >= capacity;
       input.max = maxExtra;
       const count = input.valueAsNumber;
       input.value = Number.isFinite(count) ? Math.min(maxExtra, Math.max(0, Math.trunc(count))) : 0;
@@ -382,7 +383,7 @@ function installVersus(game) {
       (enemy === 'none' ? '.' : ', including the shared piece.') +
       (mode === 'elo' ? ' The higher-rated player gets one extra red piece per 20 Elo up to this limit.' : '');
   }
-  for (const id of ['versus-capacity', 'versus-size', 'versus-enemy', 'versus-handicap', 'versus-extra-host', 'versus-extra-guest']) {
+  for (const id of ['versus-capacity', 'versus-size', 'versus-enemy', 'versus-handicap', ...redPieceInputs.map(input => input.id)]) {
     get(id).addEventListener('change', updateHandicapFields);
   }
   const settings = () => ({
@@ -391,7 +392,7 @@ function installVersus(game) {
     size: get('versus-size').value, hints: get('versus-hints').checked,
     target: Number(get('versus-target').value), enemy: get('versus-enemy').value,
     handicap: get('versus-handicap').value,
-    extraHost: Number(get('versus-extra-host').value), extraGuest: Number(get('versus-extra-guest').value)
+    extraByPlayer: redPieceInputs.map(input => input.valueAsNumber)
   });
   async function findOpponent(mode, size) {
     const attempt = generation;
@@ -604,12 +605,12 @@ function installVersus(game) {
 }
 
 function versusWinnerName(data) {
-  return data.capacity === 3 ? data.opponents.find(player => player.id === data.winner)?.name || 'An opponent' : 'Your opponent';
+  return data.capacity > 2 ? data.opponents.find(player => player.id === data.winner)?.name || 'An opponent' : 'Your opponent';
 }
 
 function versusTimeGap(data) {
   const own = data.player.finishedAt;
-  const other = data.capacity === 3
+  const other = data.capacity > 2
     ? Math.min(...data.opponents.map(player => player.finishedAt).filter(Number.isFinite))
     : data.opponent?.finishedAt;
   if (!Number.isFinite(own) || !Number.isFinite(other)) return '';

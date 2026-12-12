@@ -103,7 +103,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       const room = openRoom(size, settings({size, target: 1}));
       if (!room) return [503, {error: 'All rooms are currently occupied.'}];
       room.accounts[0] = account;
-      room.profiles[0] = room.capacity === 3 && !account ? {...profile, name: 'Guest 1'} : profile;
+      room.profiles[0] = room.capacity > 2 && !account ? {...profile, name: 'Guest 1'} : profile;
       room.setup = data.openSetup === true;
       invitations.set(data.player + ':' + room.code, {
         code: room.code, recipient: data.player, sender: identity.id, name: profile.name, expires: Date.now() + 300_000
@@ -169,11 +169,12 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
   function settings(data) {
     const enemy = enemies.includes(data.enemy) ? data.enemy : data.rook === true ? 'rook' : 'none';
     const limit = extraRedPieceLimit(data.size, enemy);
-    const capacity = data.capacity === 3 ? 3 : 2;
+    const capacity = Number.isInteger(data.capacity) && data.capacity >= 2 && data.capacity <= 8 ? data.capacity : 2;
     return {
       capacity, ranked: capacity === 2 && data.ranked === true, hints: data.hints !== false, target: targets.includes(data.target) ? data.target : 3,
-      enemy, handicap: capacity === 2 && ['elo', 'manual'].includes(data.handicap) ? data.handicap : 'off',
-      extraHost: extraCount(data.extraHost, limit), extraGuest: extraCount(data.extraGuest, limit)
+      enemy, handicap: ['elo', 'manual'].includes(data.handicap) ? data.handicap : 'off',
+      extraByPlayer: Array.from({length: capacity}, (_, index) => extraCount(
+        (Array.isArray(data.extraByPlayer) ? data.extraByPlayer[index] : [data.extraHost, data.extraGuest][index]), limit))
     };
   }
   const seriesOver = room => room.scores.some(score => score >= room.target);
@@ -225,11 +226,12 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
 
   function handicapCounts(room) {
     const limit = extraRedPieceLimit(room.size, room.enemy);
-    if (room.handicap === 'manual') return [extraCount(room.extraHost, limit), extraCount(room.extraGuest, limit)];
+    if (room.handicap === 'manual') return room.extraByPlayer.map(value => extraCount(value, limit));
     if (room.handicap !== 'elo') return room.players.map(() => 0);
-    const [host, guest] = room.profiles.map(profile => profile.elo);
-    if (!Number.isInteger(host) || !Number.isInteger(guest)) return null;
-    return [extraCount(Math.floor((host - guest) / 20), limit), extraCount(Math.floor((guest - host) / 20), limit)];
+    const elos = room.players.map(player => room.profiles[player.id].elo);
+    if (!elos.every(Number.isInteger)) return null;
+    const lowest = Math.min(...elos);
+    return elos.map(elo => extraCount(Math.floor((elo - lowest) / 20), limit));
   }
 
   function buildHandicap(room, counts) {
@@ -397,7 +399,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       round: room.round, revision: room.revision, now, start: room.start, winner: room.winner,
       extraFigures: extraFigures(room, player.id, now),
       handicaps: room.extraTracks.map(tracks => tracks.length),
-      handicap: room.handicap, extraHost: room.extraHost, extraGuest: room.extraGuest,
+      handicap: room.handicap, extraByPlayer: room.extraByPlayer,
       scores: room.scores, target: room.target, seriesOver: seriesOver(room), enemy: room.enemy,
       piece: room.piece, enemyCell: enemyCell(room, now), setup: room.setup, stopAt: room.stopAt,
       departed: Boolean(room.departed),
@@ -430,7 +432,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const capacity = options.capacity ?? 2;
     const slots = makeValue => Array.from({length: capacity}, makeValue);
     const room = {code, size, ...options, ...track, capacity, scores: slots(() => 0), setup: false, privateReady: new Map(),
-      accounts: slots(() => null), ratingMatch: newRatingMatch(), players: [host], profiles: slots((_, id) => ({name: capacity === 3 ? 'Guest ' + (id + 1) : 'Guest', elo: null})), lastActive: Date.now(), round: 0, revision: 0, start: null,
+      accounts: slots(() => null), ratingMatch: newRatingMatch(), players: [host], profiles: slots((_, id) => ({name: capacity > 2 ? 'Guest ' + (id + 1) : 'Guest', elo: null})), lastActive: Date.now(), round: 0, revision: 0, start: null,
       winner: null, ended: false, patrolTick: -1, stopAt: null, piece: null, patrol: [], extraTracks: slots(() => []), extraTick: -1};
     rooms.set(code, room);
     return room;
@@ -548,7 +550,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
     const available = new Set(course.platforms);
     const pawns = new Set(course.pawns);
     let cell = course.start;
-    const {piece, patrol} = run.map ? soloPatrolFor(course, run.map.seed) : {patrol: []};
+    const {piece, patrol} = run.map && !run.noPatrol ? soloPatrolFor(course, run.map.seed) : {patrol: []};
     const interval = piece === 'queen' ? 750 : 1100;
     let lastStep = -1;
     let previousAt = 0;
@@ -573,6 +575,55 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       if (cell === course.goal && !pawns.size && index < moves.length - 1) return 'The finish was already reached.';
     }
     return cell === course.goal && !pawns.size ? null : 'The run is incomplete.';
+  }
+
+  async function correspondence(data, req) {
+    const received = Date.now();
+    const identity = await verifiedIdentity(req);
+    if (identity.error) return [identity.status, {error: identity.error}];
+    const action = data.action.slice('correspondence-'.length);
+    const name = String(identity.user_metadata?.display_name || 'Player').slice(0, 24);
+    const params = {name};
+    if (action === 'create') {
+      if (!Object.hasOwn(sizes, data.size) || !Number.isInteger(data.count) || data.count < 1 || data.count > 50 ||
+        (data.guest && (!uuidPattern.test(data.guest) || data.guest === identity.id))) {
+        return [400, {error: 'Choose a map size and between 1 and 50 maps.'}];
+      }
+      Object.assign(params, {size: data.size, guest: data.guest || null, seeds: []});
+      while (params.seeds.length < data.count) {
+        const seed = randomInt(1, 0x100000000);
+        if (!params.seeds.includes(seed)) params.seeds.push(seed);
+      }
+    } else if (action !== 'list') {
+      if (!uuidPattern.test(data.id || '')) return [400, {error: 'Invalid challenge ID.'}];
+      params.id = data.id;
+    }
+    const rpc = (operation, query) => ratingsRequest('rpc/sprungwerk_correspondence_action', {
+      p_account: identity.id, p_action: operation, p_data: query
+    });
+    try {
+      if (params.guest) {
+        const friends = await ratingsRequest('rpc/sprungwerk_friend_list', {p_account: identity.id});
+        if (!friends.some(friend => friend.state === 'friend' && friend.player_id === params.guest)) {
+          return [403, {error: 'Choose a confirmed friend.'}];
+        }
+      }
+      if (action === 'finish') {
+        if (!Number.isInteger(data.index) || data.index < 1 || data.index > 50) return [400, {error: 'Invalid attempt.'}];
+        const run = await rpc('attempt', {...params, index: data.index});
+        if (Number.isInteger(run.timeMs)) return [200, run];
+        if (run.error || run.index !== data.index || received < run.start || received > run.start + 1_800_000) {
+          return [409, {error: run.error || 'This attempt has expired.'}];
+        }
+        const error = validateRun({map: run, start: run.start, noPatrol: true}, data.moves, received);
+        if (error) return [400, {error}];
+        Object.assign(params, {index: run.index, start: run.start, received});
+      }
+      const result = await rpc(action, params);
+      return result.error ? [409, result] : [200, result];
+    } catch {
+      return [503, {error: 'Correspondence is currently unavailable.'}];
+    }
   }
 
   async function handleTimedRun(data, req) {
@@ -628,6 +679,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
 
   async function handle(data, req) {
     const {action, code, token} = data;
+    if (['create', 'view', 'list', 'join', 'start', 'finish'].some(operation => action === 'correspondence-' + operation)) return correspondence(data, req);
     if (action === 'presence') return handlePresence(data, req);
     if (action === 'friend') return friendRequest(data, req);
     if (action === 'challenge-player') return createChallenge(data, req);
@@ -643,7 +695,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       const room = openRoom(data.size, options);
       if (!room) return [503, {error: 'All rooms are currently occupied.'}];
       const host = room.players[0];
-      room.profiles[0] = room.capacity === 3 && !account ? {...profile, name: 'Guest 1'} : profile;
+      room.profiles[0] = room.capacity > 2 && !account ? {...profile, name: 'Guest 1'} : profile;
       room.accounts[0] = account;
       const local = /^(127\.0\.0\.1|localhost)(:\d+)?$/.test(req.headers.host || '');
       const port = req.socket.localPort;
@@ -668,7 +720,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       const id = room.players.length;
       const guest = freshPlayer(randomBytes(24).toString('hex'), id, room.course);
       room.players.push(guest);
-      room.profiles[id] = room.capacity === 3 && !account ? {...profile, name: 'Guest ' + (id + 1)} : profile;
+      room.profiles[id] = room.capacity > 2 && !account ? {...profile, name: 'Guest ' + (id + 1)} : profile;
       room.accounts[id] = account;
       room.revision++;
       return [200, {...view(room, guest), token: guest.token}];
@@ -745,7 +797,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
       const sizeChanged = room.size !== data.size;
       const enemyChanged = room.enemy !== options.enemy;
       const handicapChanged = room.handicap !== options.handicap;
-      if (seriesOver(room) || sizeChanged || Object.keys(options).some(key => options[key] !== room[key])) {
+      if (seriesOver(room) || sizeChanged || Object.keys(options).some(key => JSON.stringify(options[key]) !== JSON.stringify(room[key]))) {
         room.size = data.size;
         if (sizeChanged) room.profiles.forEach((profile, index) => {
           profile.elo = sizeElo(room.accounts[index], room.size);
@@ -777,7 +829,7 @@ function createServer({downloads, supabaseUrl, supabasePublishableKey, supabaseS
         room.players.every(member => member === player || room.privateReady.get(member.id) === choice);
       const counts = matched ? handicapCounts(room) : null;
       if (matched && !counts) {
-        return [409, {error: 'Elo handicap requires both players to log in and have an available rating.'}];
+        return [409, {error: 'Elo handicap requires all players to log in and have an available rating.'}];
       }
       if (room.privateReady.get(player.id) !== choice) {
         room.privateReady.set(player.id, choice);

@@ -22,3 +22,7 @@ Führe zusätzlich `daily.sql` im Supabase SQL Editor aus. Die Wertung verwendet
 ## Accuracy
 
 Führe vor dem Deploy `accuracy.sql` im Supabase SQL Editor aus. Die Spielerstatistik erfasst ab dann abgeschlossene Solo- und Versus-Läufe mit Konto. Die vier Größen werden getrennt ausgewertet. Für Versus zählen Ranked, Quick Play und private Räume. Gastläufe und Tagesrennen liefern keine Accuracy-Daten.
+
+## Correspondence
+
+Führe vor dem Deploy `correspondence.sql` im Supabase SQL Editor aus. Zwei angemeldete Spieler fahren eine Serie mit 1–50 Maps derselben Größe zu unterschiedlichen Zeiten. Der Gastgeber kann direkt loslegen. Der Gegner findet eine direkte Freundeseinladung unter **Versus → Correspondence → Your challenges** oder kommt über den geteilten Link dazu. Gewertet wird die schnellere Zeit auf jeder gemeinsamen Map. Der Spielstand liegt in Supabase und bleibt bei Render-Neustarts erhalten.
