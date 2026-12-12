@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.17.0">
-<script src="qrcode.js?v=3.17.0" defer></script>
-<script src="supabase.js?v=3.17.0" defer></script>
-<script src="account.js?v=3.17.0" defer></script>
-<script src="versus.js?v=3.17.0" defer></script>
-<script src="spiel.js?v=3.17.0" defer></script>
+<link rel="stylesheet" href="style.css?v=3.17.1">
+<script src="qrcode.js?v=3.17.1" defer></script>
+<script src="supabase.js?v=3.17.1" defer></script>
+<script src="account.js?v=3.17.1" defer></script>
+<script src="versus.js?v=3.17.1" defer></script>
+<script src="spiel.js?v=3.17.1" defer></script>
 </head>
 <body>
 <header class="top">
@@ -297,6 +297,7 @@
     <p id="run-result-daily" role="status" hidden></p>
     <div class="versus-actions">
       <button id="run-retry" type="button" class="secondary">Try again</button>
+      <button id="run-challenge-next" type="button" class="secondary" hidden>Next map</button>
       <button id="run-challenge" type="button" class="secondary" hidden>View challenge</button>
       <button id="run-save-challenge" type="button" class="secondary" hidden>Retry saving</button>
       <button id="run-next" type="button" class="secondary">Next course</button>
@@ -310,6 +311,7 @@
     </div>
     <p id="correspondence-status" role="status"></p>
     <div id="correspondence-lobby">
+      <p>Elo is updated after both players finish every map.</p>
       <form id="correspondence-create" class="account-form">
         <label>Opponent <select id="correspondence-friend"><option value="">Anyone with the invite link</option></select></label>
         <label>Map size <select id="correspondence-size"><option value="small">Small</option><option value="medium" selected>Medium</option><option value="large">Large</option><option value="extra">Very large</option></select></label>
@@ -329,6 +331,7 @@
       </div>
       <ol id="correspondence-results"></ol>
       <p id="correspondence-score"></p>
+      <p id="correspondence-elo"></p>
     </div>
   </dialog>
   <dialog id="account-dialog" aria-labelledby="account-title">

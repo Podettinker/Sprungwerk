@@ -782,6 +782,7 @@ if (typeof document !== 'undefined') {
       get('run-next').hidden = Boolean(daily || correspondenceRun);
       get('run-retry').hidden = Boolean(correspondenceRun);
       get('run-challenge').hidden = !correspondenceRun;
+      get('run-challenge-next').hidden = true;
       get('run-save-challenge').hidden = true;
       dailyResult.hidden = !officialRun;
       if (correspondenceRun) {
@@ -990,8 +991,13 @@ if (typeof document !== 'undefined') {
     return dailyRequest('correspondence-' + action, data, token);
   }
 
+  const challengeComplete = data => data.hostDone === data.count && data.guestDone === data.count;
+  const signedElo = points => (points > 0 ? '+' : '') + points;
+
   function displayChallenge(data) {
     challengeView = data;
+    const complete = challengeComplete(data);
+    get('correspondence-title').textContent = complete ? 'Challenge complete!' : 'Correspondence';
     challengeLobby.hidden = true;
     challengeDetail.hidden = false;
     const opponent = data.host ? data.guestName : data.hostName;
@@ -1005,15 +1011,26 @@ if (typeof document !== 'undefined') {
     list.replaceChildren();
     let hostWins = 0;
     let guestWins = 0;
-    for (const [host, guest] of data.results) {
+    let eloTotal = 0;
+    for (const [index, [host, guest]] of data.results.entries()) {
       hostWins += Number(host < guest);
       guestWins += Number(guest < host);
       const row = document.createElement('li');
       row.textContent = data.host ? format(host) + ' vs ' + format(guest) : format(guest) + ' vs ' + format(host);
+      const points = data.host ? data.elo?.[index]?.hostDelta : data.elo?.[index]?.guestDelta;
+      if (Number.isInteger(points)) {
+        eloTotal += points;
+        row.textContent += ' · ' + signedElo(points) + ' Elo';
+      }
       list.append(row);
     }
+    const ownWins = data.host ? hostWins : guestWins;
+    const otherWins = data.host ? guestWins : hostWins;
+    const outcome = ownWins === otherWins ? 'Draw' : ownWins > otherWins ? 'You won!' : opponent + ' won';
     get('correspondence-score').textContent = data.results.length ?
-      'Maps won (you–opponent): ' + (data.host ? hostWins + '–' + guestWins : guestWins + '–' + hostWins) : '';
+      (complete ? outcome + ' · ' : '') + 'Maps won (you–opponent): ' + ownWins + '–' + otherWins : '';
+    get('correspondence-elo').textContent = complete ?
+      (data.elo ? sizeLabels[data.size] + ' Elo: ' + signedElo(eloTotal) : 'Unranked challenge') : '';
   }
 
   async function openChallenge(id) {
@@ -1026,6 +1043,7 @@ if (typeof document !== 'undefined') {
       return;
     }
     challengeLobby.hidden = challengeDetail.hidden = true;
+    get('correspondence-title').textContent = 'Correspondence';
     challengeStatus.textContent = 'Loading challenges…';
     if (!challengeDialog.open) challengeDialog.showModal();
     try {
@@ -1099,11 +1117,11 @@ if (typeof document !== 'undefined') {
       challengeStatus.textContent = url.href;
     }
   });
-  get('correspondence-start').onclick = event => challengeAction(event.currentTarget, async () => {
-    const id = challengeView.id;
+  async function startChallengeMap(id, stillOpen) {
+    const generation = runGeneration;
     const sent = performance.now();
     const run = await challengeRequest('start', {id});
-    if (!challengeDialog.open || challengeView.id !== id || !run.index) return;
+    if (generation !== runGeneration || !stillOpen() || !run.index) return;
     const delay = run.start - run.now - (performance.now() - sent) / 2;
     challengeDialog.close();
     correspondenceRun = {...run, id};
@@ -1115,7 +1133,45 @@ if (typeof document !== 'undefined') {
     get('game-layout').hidden = false;
     reset(true, delay);
     window.scrollTo(0, 0);
-  });
+  }
+  get('correspondence-start').onclick = event => {
+    const id = challengeView.id;
+    challengeAction(event.currentTarget, () => startChallengeMap(id,
+      () => challengeDialog.open && challengeView.id === id));
+  };
+  get('run-challenge-next').onclick = async event => {
+    const button = event.currentTarget;
+    const id = correspondenceRun.id;
+    const generation = runGeneration;
+    button.disabled = true;
+    try {
+      await startChallengeMap(id, () => runResult.open && correspondenceRun?.id === id);
+    } catch (error) {
+      if (generation === runGeneration) dailyResult.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  };
+
+  async function checkChallengeCompletion(id, generation) {
+    if (generation !== runGeneration || !runResult.open) return;
+    try {
+      const data = await challengeRequest('view', {id});
+      if (generation !== runGeneration || !runResult.open) return;
+      if (challengeComplete(data)) {
+        showHome();
+        challengeStatus.textContent = '';
+        displayChallenge(data);
+        challengeDialog.showModal();
+        return;
+      }
+    } catch {
+      // The completed map is already saved. Check again while waiting for the result.
+    }
+    if (generation === runGeneration && runResult.open) {
+      setTimeout(() => void checkChallengeCompletion(id, generation), 15_000);
+    }
+  }
 
   async function saveChallengeRun(run, route, generation) {
     finishPending = true;
@@ -1128,6 +1184,11 @@ if (typeof document !== 'undefined') {
       if (generation !== runGeneration) return;
       elapsed = result.timeMs;
       dailyResult.textContent = 'Time saved.';
+      get('run-challenge-next').hidden = run.index >= run.count;
+      if (run.index >= run.count) {
+        dailyResult.textContent = 'All maps played. Waiting for the final result…';
+        void checkChallengeCompletion(run.id, generation);
+      }
     } catch (error) {
       if (generation !== runGeneration) return;
       dailyResult.textContent = error.message;
