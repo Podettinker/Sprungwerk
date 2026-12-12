@@ -35,9 +35,9 @@ function installVersus(game) {
     const done = data.complete || data.player.finishedAt !== null || data.player.gaveUp;
     if (!done) return;
     const won = data.winner === data.player.id;
-    get('versus-result-title').textContent = won ? 'You won!' : data.player.gaveUp ? 'You forfeited' : 'Your opponent won';
+    get('versus-result-title').textContent = won ? 'You won!' : data.player.gaveUp ? 'You forfeited' : versusWinnerName(data) + ' won';
     const jumps = data.player.finishedAt === null ? '' : data.player.moves + (data.player.moves === 1 ? ' jump' : ' jumps');
-    get('versus-result-text').textContent = [jumps, versusTimeGap(data), data.complete ? '' : 'Your opponent can still finish.']
+    get('versus-result-text').textContent = [jumps, versusTimeGap(data), data.complete ? '' : data.capacity === 3 ? 'Other players can still finish.' : 'Your opponent can still finish.']
       .filter(Boolean).join(' · ');
     const accuracy = get('versus-result-accuracy');
     accuracy.textContent = accuracyLabel(data.player.extraJumps);
@@ -77,7 +77,7 @@ function installVersus(game) {
   function showInvites(data) {
     const box = get('versus-invite');
     box.replaceChildren();
-    if (data.quick || !data.host || data.opponent) return;
+    if (data.quick || !data.host || data.ended || data.start !== null || data.opponents.length + 1 >= data.capacity) return;
     if (location.hostname === '127.0.0.1' && session.addresses.length === 0) {
       box.textContent = 'The host has no LAN address. Connect both devices to the same network.';
     }
@@ -166,7 +166,7 @@ function installVersus(game) {
     get('versus-setup').hidden = !edit;
     get('versus-host-settings').hidden = !edit;
     get('invite-account-controls').hidden = true;
-    if (!data.quick) get('versus-title').textContent = data.ranked ? 'Private room · Ranked' : 'Private room · Unranked';
+    if (!data.quick) get('versus-title').textContent = data.ranked ? 'Private room · Ranked' : data.capacity === 3 ? 'Private room · 3 players' : 'Private room · Unranked';
     get('versus-leave').hidden = false;
     get('versus-create').hidden = true;
     get('versus-join').hidden = true;
@@ -174,6 +174,8 @@ function installVersus(game) {
     modeControls.hidden = true;
     for (const id of ['versus-save-setup', 'versus-cancel-setup', 'versus-setup-note']) get(id).hidden = !edit;
     if (edit && change) {
+      get('versus-capacity').value = String(data.capacity);
+      get('versus-capacity').disabled = true;
       get('versus-rated').value = data.ranked ? 'ranked' : 'unranked';
       get('versus-size').value = data.size;
       get('versus-hints').checked = data.hints;
@@ -201,7 +203,10 @@ function installVersus(game) {
       : choice === 'ready' ? 'ready' : 'not ready';
     readiness.textContent = readiness.hidden ? '' :
       'You: ' + choiceLabel(data.privateChoice) + ' · ' +
-      (data.opponent ? data.opponent.name + ': ' + choiceLabel(data.opponentChoice) : 'Waiting for opponent');
+      [
+        ...data.opponents.map(opponent => opponent.name + ': ' + choiceLabel(opponent.choice)),
+        ...(data.opponents.length + 1 < data.capacity ? ['Waiting for players'] : [])
+      ].join(' · ');
     if (change) showInvites(data);
     if (change) updateResult(data);
     game.state(data, data.now + (performance.now() - sentAt) / 2 - performance.now(), focus);
@@ -293,6 +298,8 @@ function installVersus(game) {
     get('versus-leave').hidden = invited;
     get('versus-opponent').hidden = true;
     currentMode = mode;
+    get('versus-capacity').disabled = false;
+    updateHandicapFields();
     get('versus-title').textContent = invited ? 'Join race' : 'VERSUS · LIVE RACE';
     modeControls.hidden = invited;
     privateMode.setAttribute('aria-expanded', String(mode === 'private'));
@@ -350,6 +357,15 @@ function installVersus(game) {
   get('versus-leave').addEventListener('click', leave);
   const redPieceInputs = [get('versus-extra-host'), get('versus-extra-guest')];
   function updateHandicapFields() {
+    const three = get('versus-capacity').value === '3';
+    const rating = get('versus-rated');
+    const handicap = get('versus-handicap');
+    rating.disabled = handicap.disabled = three;
+    if (three) {
+      rating.value = 'unranked';
+      handicap.value = 'off';
+    }
+    get('versus-capacity-note').hidden = !three;
     const enemy = get('versus-enemy').value;
     const size = get('versus-size').value;
     const mode = get('versus-handicap').value;
@@ -366,10 +382,11 @@ function installVersus(game) {
       (enemy === 'none' ? '.' : ', including the shared piece.') +
       (mode === 'elo' ? ' The higher-rated player gets one extra red piece per 20 Elo up to this limit.' : '');
   }
-  for (const id of ['versus-size', 'versus-enemy', 'versus-handicap', 'versus-extra-host', 'versus-extra-guest']) {
+  for (const id of ['versus-capacity', 'versus-size', 'versus-enemy', 'versus-handicap', 'versus-extra-host', 'versus-extra-guest']) {
     get(id).addEventListener('change', updateHandicapFields);
   }
   const settings = () => ({
+    capacity: Number(get('versus-capacity').value),
     ranked: get('versus-rated').value === 'ranked',
     size: get('versus-size').value, hints: get('versus-hints').checked,
     target: Number(get('versus-target').value), enemy: get('versus-enemy').value,
@@ -586,9 +603,15 @@ function installVersus(game) {
   };
 }
 
+function versusWinnerName(data) {
+  return data.capacity === 3 ? data.opponents.find(player => player.id === data.winner)?.name || 'An opponent' : 'Your opponent';
+}
+
 function versusTimeGap(data) {
   const own = data.player.finishedAt;
-  const other = data.opponent?.finishedAt;
+  const other = data.capacity === 3
+    ? Math.min(...data.opponents.map(player => player.finishedAt).filter(Number.isFinite))
+    : data.opponent?.finishedAt;
   if (!Number.isFinite(own) || !Number.isFinite(other)) return '';
   const gap = Math.abs(own - other);
   if (!gap) return 'Same finish time';

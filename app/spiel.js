@@ -278,6 +278,8 @@ if (typeof document !== 'undefined') {
   ghostMarker.setAttribute('aria-hidden', 'true');
   ghostMarker.textContent = '♞';
   ghostMarker.hidden = true;
+  const secondOpponent = ghostMarker.cloneNode(true);
+  secondOpponent.classList.add('opponent-marker', 'second-opponent');
   let recording, ghostRun, ghostIndex;
   const defaultHints = () => window.sprungwerkAccount?.moveHints() ?? (read('sprungwerk.moveHints') !== false);
   let showHints = defaultHints();
@@ -366,10 +368,18 @@ if (typeof document !== 'undefined') {
   function updateGhost() {
     ghostMarker.classList.toggle('opponent-marker', versus);
     if (versus) {
-      ghostMarker.hidden = !race?.opponent || !raceReady;
-      if (!ghostMarker.hidden) placeMarker(race.opponent.cell);
+      for (const [index, marker] of [ghostMarker, secondOpponent].entries()) {
+        const opponent = race?.opponents[index];
+        marker.hidden = !opponent || opponent.gaveUp || !raceReady;
+        if (!marker.hidden) {
+          marker.textContent = race.capacity === 3 ? String(opponent.id + 1) : '♞';
+          placeMarker(opponent.cell, marker, index ? 0.26 : 0.79);
+        }
+      }
       return;
     }
+    secondOpponent.hidden = true;
+    ghostMarker.textContent = '♞';
     ghostMarker.hidden = !ghostRun || !ghostToggle.checked || finished;
     if (ghostMarker.hidden) return;
     while (ghostIndex + 1 < ghostRun.length && ghostRun[ghostIndex + 1].at <= elapsed) {
@@ -378,9 +388,9 @@ if (typeof document !== 'undefined') {
     placeMarker(ghostRun[ghostIndex].cell);
   }
 
-  function placeMarker(cell) {
-    ghostMarker.style.left = ((cell % course.width + 0.79) / course.width * 100) + '%';
-    ghostMarker.style.top = ((Math.floor(cell / course.width) + 0.24) / course.height * 100) + '%';
+  function placeMarker(cell, marker = ghostMarker, inset = 0.79) {
+    marker.style.left = ((cell % course.width + inset) / course.width * 100) + '%';
+    marker.style.top = ((Math.floor(cell / course.width) + 0.24) / course.height * 100) + '%';
   }
 
   ghostToggle.addEventListener('change', () => {
@@ -570,10 +580,10 @@ if (typeof document !== 'undefined') {
       render(false);
     }
     const result = race.winner === null ? ''
-      : race.winner === race.player.id ? 'You won!' : 'Your opponent won.';
+      : race.winner === race.player.id ? 'You won!' : versusWinnerName(race) + ' won.';
     let text = '';
     if (race.setup) text += race.host ? 'Editing room settings.' : 'The host is editing room settings.';
-    else if (!race.opponent) text += 'Waiting for the other player.';
+    else if (race.opponents.length + 1 < race.capacity) text += 'Waiting for players (' + (race.opponents.length + 1) + '/' + race.capacity + ').';
     else if (race.quick && race.start === null) text += 'Opponent found. Getting ready…';
     else if (race.start === null) text = '';
     else if (!ready) text += 'Get ready';
@@ -581,7 +591,7 @@ if (typeof document !== 'undefined') {
       if (!race.complete && race.player.finishedAt === null && !race.player.gaveUp) {
         text = hitAtMove === race.player.moves ? 'Opponent finished · Back to start!' : 'Opponent finished. Keep going!';
       } else if (!get('versus-result').open) {
-        text = race.player.gaveUp ? 'You forfeited.' : race.opponent.gaveUp ? 'Your opponent forfeited.' : result;
+        text = race.player.gaveUp ? 'You forfeited.' : race.capacity === 2 && race.opponent?.gaveUp ? 'Your opponent forfeited.' : result;
         const gap = versusTimeGap(race);
         if (gap) text += ' · ' + gap;
       }
@@ -715,7 +725,7 @@ if (typeof document !== 'undefined') {
       }
       if (!tile.disabled) tile.addEventListener('click', event => jump(cell, event.detail === 0));
       return tile;
-    }), ghostMarker, enemyMarker, extraMarkers);
+    }), ghostMarker, secondOpponent, enemyMarker, extraMarkers);
     updateGhost();
     if (focusCell) (board.querySelector('.possible, .current:not(:disabled)') || (versus ? get('versus-leave') : get('restart'))).focus();
   }
@@ -1069,17 +1079,19 @@ if (typeof document !== 'undefined') {
         ghostRun = null;
         render(focus);
       }
-      for (const [id, player] of [['versus-player', data.player], ['versus-opponent', data.opponent]]) {
-        const field = get(id);
-        field.hidden = !player;
-        const label = player ? (player.name || 'Guest') + (Number.isInteger(player.elo) ? ' · ' + player.elo + ' Elo' : '') : '';
-        if (field.textContent !== label) field.textContent = label;
-      }
+      const playerLabel = player => (data.capacity === 3 ? (player.id + 1) + '. ' : '') +
+        (player.name || 'Guest') + (Number.isInteger(player.elo) ? ' · ' + player.elo + ' Elo' : '');
+      const own = get('versus-player');
+      const others = get('versus-opponent');
+      own.hidden = false;
+      others.hidden = data.opponents.length === 0;
+      own.textContent = playerLabel(data.player);
+      others.textContent = data.opponents.map(playerLabel).join('  ·  ');
       const series = get('versus-series');
-      series.hidden = data.quick || data.target <= 1 || !data.opponent;
+      series.hidden = data.quick || data.target <= 1 || data.opponents.length === 0;
       if (!series.hidden) {
-        series.textContent = 'Series · ' + data.scores[data.player.id] + '–' + data.scores[1 - data.player.id] +
-          ' · First to ' + data.target;
+        const scores = data.capacity === 3 ? data.scores : [data.scores[data.player.id], data.scores[1 - data.player.id]];
+        series.textContent = 'Series · ' + scores.join('–') + ' · First to ' + data.target;
       }
       placeEnemy(data.setup || data.ended ? null : data.enemyCell, data.piece);
       placeExtraFigures(data.setup || data.ended ? [] : data.extraFigures || []);

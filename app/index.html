@@ -7,12 +7,12 @@
 <title>Sprungwerk</title>
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="spiel.webmanifest">
-<link rel="stylesheet" href="style.css?v=3.15.3">
-<script src="qrcode.js?v=3.15.3" defer></script>
-<script src="supabase.js?v=3.15.3" defer></script>
-<script src="account.js?v=3.15.3" defer></script>
-<script src="versus.js?v=3.15.3" defer></script>
-<script src="spiel.js?v=3.15.3" defer></script>
+<link rel="stylesheet" href="style.css?v=3.16.0">
+<script src="qrcode.js?v=3.16.0" defer></script>
+<script src="supabase.js?v=3.16.0" defer></script>
+<script src="account.js?v=3.16.0" defer></script>
+<script src="versus.js?v=3.16.0" defer></script>
+<script src="spiel.js?v=3.16.0" defer></script>
 </head>
 <body>
 <header class="top">
@@ -127,6 +127,9 @@
         <fieldset class="room-settings-group">
           <legend>Race rules</legend>
           <div class="room-settings-grid">
+            <label>Players
+              <select id="versus-capacity" aria-describedby="versus-capacity-note"><option value="2">2 players</option><option value="3">3 players</option></select>
+            </label>
             <label>Rating
               <select id="versus-rated"><option value="unranked">Unranked</option><option value="ranked">Ranked</option></select>
             </label>
@@ -140,6 +143,7 @@
               <select id="versus-target"><option>1</option><option selected>3</option><option>5</option><option>10</option></select>
             </label>
           </div>
+          <p id="versus-capacity-note" hidden>Three-player races are unranked and use the same red pieces for everyone.</p>
           <label class="room-hints"><input id="versus-hints" type="checkbox" checked> Show legal moves</label>
         </fieldset>
         <fieldset class="room-settings-group">
