@@ -443,3 +443,6 @@ body.versus-live { height: 100dvh; display: grid; grid-template-rows: auto minma
 #accuracy-summary { width: 100%; margin: 10px 0; text-align: left; font-variant-numeric: tabular-nums; }
 #accuracy-summary :is(th, td) { padding: 4px; }
 #accuracy-status:empty { display: none; }
+
+.opponent-marker.second-opponent { background: #193644ed; color: #c4f6ff; border-color: #a7e8f7; box-shadow: 0 0 8px #8ce3ff8c; }
+#versus-capacity-note { color: var(--muted); font-size: .8rem; }
