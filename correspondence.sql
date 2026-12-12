@@ -16,10 +16,58 @@ create table if not exists public.sprungwerk_correspondence (
   guest_start bigint,
   check (host is distinct from guest)
 );
+alter table public.sprungwerk_correspondence
+  add column if not exists rated boolean,
+  add column if not exists elo_results jsonb;
+-- Preserve the unranked status of challenges completed before this migration.
+update public.sprungwerk_correspondence
+set rated = least(cardinality(host_times), cardinality(guest_times)) < cardinality(seeds)
+where rated is null;
+alter table public.sprungwerk_correspondence alter column rated set default true;
+alter table public.sprungwerk_correspondence alter column rated set not null;
+
 alter table public.sprungwerk_correspondence enable row level security;
 revoke all on public.sprungwerk_correspondence from public, anon, authenticated;
+grant select, insert, update on public.sprungwerk_correspondence to service_role;
 create index if not exists correspondence_host on public.sprungwerk_correspondence(host, created_at desc);
 create index if not exists correspondence_guest on public.sprungwerk_correspondence(guest, created_at desc);
+
+create or replace function public.sprungwerk_rate_correspondence(p_challenge public.sprungwerk_correspondence)
+returns jsonb language plpgsql set search_path = '' as $$
+declare
+  c alias for p_challenge;
+  v_index integer;
+  v_host_won boolean;
+  v_match jsonb;
+  v_points integer;
+  v_results jsonb := '[]'::jsonb;
+begin
+  for v_index in 1..cardinality(c.seeds) loop
+    if c.host_times[v_index] = c.guest_times[v_index] then
+      v_results := v_results || jsonb_build_array(jsonb_build_object('hostDelta',0,'guestDelta',0));
+      continue;
+    end if;
+    v_host_won := c.host_times[v_index] < c.guest_times[v_index];
+    v_match := public.sprungwerk_record_size_match(
+      md5('correspondence:' || c.id::text || ':' || v_index)::uuid,
+      case when v_host_won then c.host else c.guest end,
+      case when v_host_won then c.guest else c.host end,
+      case when v_host_won then c.host_name else c.guest_name end,
+      case when v_host_won then c.guest_name else c.host_name end,
+      c.size, null, null
+    );
+    v_points := (v_match->>'points')::integer * case when v_host_won then 1 else -1 end;
+    v_results := v_results || jsonb_build_array(jsonb_build_object(
+      'hostDelta',v_points,'guestDelta',-v_points,
+      'hostRating',v_match->(case when v_host_won then 'winnerRating' else 'loserRating' end),
+      'guestRating',v_match->(case when v_host_won then 'loserRating' else 'winnerRating' end)
+    ));
+  end loop;
+  return v_results;
+end;
+$$;
+revoke all on function public.sprungwerk_rate_correspondence(public.sprungwerk_correspondence) from public, anon, authenticated;
+grant execute on function public.sprungwerk_rate_correspondence(public.sprungwerk_correspondence) to service_role;
 
 create or replace function public.sprungwerk_correspondence_action(
   p_account uuid, p_action text, p_data jsonb
@@ -75,7 +123,7 @@ begin
       set host_start = case when v_host then v_start else host_start end,
         guest_start = case when v_host then guest_start else v_start end where id = c.id;
     end if;
-    return jsonb_build_object('index',v_index,'seed',c.seeds[v_index],'size',c.size,'start',v_start,'now',v_now);
+    return jsonb_build_object('index',v_index,'seed',c.seeds[v_index],'size',c.size,'start',v_start,'now',v_now,'count',cardinality(c.seeds));
   end if;
   if p_action = 'attempt' then
     if (p_data->>'index')::integer < v_index then
@@ -100,12 +148,18 @@ begin
       guest_times = case when v_host then guest_times else array_append(guest_times,(v_received-v_start)::integer) end,
       host_start = case when v_host then null else host_start end,
       guest_start = case when v_host then guest_start else null end
-    where id = c.id;
+    where id = c.id returning * into c;
+    if c.rated and c.elo_results is null
+      and least(cardinality(c.host_times), cardinality(c.guest_times)) = cardinality(c.seeds) then
+      update public.sprungwerk_correspondence set elo_results = public.sprungwerk_rate_correspondence(c)
+      where id = c.id;
+    end if;
     return jsonb_build_object('timeMs',v_received-v_start);
   end if;
   return jsonb_build_object('id',c.id,'host',v_host,'accepted',c.accepted,
     'hostName',c.host_name,'guestName',c.guest_name,'size',c.size,'count',cardinality(c.seeds),
     'hostDone',cardinality(c.host_times),'guestDone',cardinality(c.guest_times),
+    'rated',c.rated,'elo',c.elo_results,
     'results',coalesce((select jsonb_agg(jsonb_build_array(c.host_times[i],c.guest_times[i]) order by i)
       from generate_series(1,least(cardinality(c.host_times),cardinality(c.guest_times))) i),'[]'::jsonb));
 end;

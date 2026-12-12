@@ -26,3 +26,5 @@ Führe vor dem Deploy `accuracy.sql` im Supabase SQL Editor aus. Die Spielerstat
 ## Correspondence
 
 Führe vor dem Deploy `correspondence.sql` im Supabase SQL Editor aus. Zwei angemeldete Spieler fahren eine Serie mit 1–50 Maps derselben Größe zu unterschiedlichen Zeiten. Der Gastgeber kann direkt loslegen. Der Gegner findet eine direkte Freundeseinladung unter **Versus → Correspondence → Your challenges** oder kommt über den geteilten Link dazu. Gewertet wird die schnellere Zeit auf jeder gemeinsamen Map. Der Spielstand liegt in Supabase und bleibt bei Render-Neustarts erhalten.
+
+Ab Version 3.17.1: Führe die aktualisierte `correspondence.sql` erneut aus. Sie setzt `player-stats.sql` und `social.sql` voraus. Sobald beide Spieler alle Maps beendet haben, werden die Einzelresultate der vorhandenen Elo der Map-Größe zugerechnet. Zeitgleichstände ändern die Elo nicht. Vor dem Update bereits abgeschlossene Challenges bleiben ungewertet.
